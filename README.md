@@ -1,5 +1,7 @@
 # MergeSync
 
+**AI-assisted development.** The project owner sets the goals and makes release decisions. AI assistance is used to write code, design tests and prepare documentation.
+
 MergeSync previews which local files would participate in versioned synchronization. The Rust library and the `mergesync` CLI currently implement read-only discovery. They have no storage backend, saved baseline, network client or background service.
 
 ## Try it locally
