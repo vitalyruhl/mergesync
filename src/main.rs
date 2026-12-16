@@ -4,10 +4,11 @@ use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "MergeSync — read-only local status
 
-Usage: mergesync status --project <PATH> [--root <DIR>]... (--short | --json)
+Usage: mergesync status --project <PATH> [--root <DIR>]... [--rules <JSON_FILE>] (--short | --json)
        mergesync --help | --version
 
 DIR is a project-relative directory with / separators.
+Use --rules to extend the default name filters with a local JSON file.
 Without roots or a .syncignore policy, only setup status is shown.";
 
 fn display(status: Status, as_json: bool) {
@@ -47,6 +48,7 @@ fn run(args: &[String]) -> Result<(), (u8, &'static str)> {
         }
         [command, rest @ ..] if command == "status" => {
             let mut project = None;
+            let mut rules = None;
             let mut roots = Vec::new();
             let mut mode = None;
             let mut flags = rest.iter().map(String::as_str);
@@ -54,14 +56,15 @@ fn run(args: &[String]) -> Result<(), (u8, &'static str)> {
                 let mut value = || flags.next().filter(|s| !s.starts_with('-')).ok_or(usage);
                 match flag {
                     "--project" if project.is_none() => project = Some(Path::new(value()?)),
+                    "--rules" if rules.is_none() => rules = Some(Path::new(value()?)),
                     "--root" => roots.push(value()?),
                     "--short" | "--json" if mode.is_none() => mode = Some(flag == "--json"),
                     _ => return Err(usage),
                 }
             }
             let as_json = mode.ok_or(usage)?;
-            let status =
-                mergesync::status(project.ok_or(usage)?, &roots).map_err(|e| (1, e.code()))?;
+            let status = mergesync::status_with_rules(project.ok_or(usage)?, &roots, rules)
+                .map_err(|e| (1, e.code()))?;
             display(status, as_json);
         }
         _ => return Err(usage),

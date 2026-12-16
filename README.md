@@ -46,9 +46,34 @@ Both views cover `notes/.drafts/next.md` and `notes/README`. Add a new Markdown 
 - The single UTF-8 `.syncignore` at the project root can narrow the approved scope. Product Git ignores have no effect. The policy size limit is 1 MiB. Without any effective rules or approved roots, the result contains no files.
 - Inside the approved trees, unmatched files are eligible by default. For an allowlist, start with `/*` and reopen every required parent as in the example. A rule like `*.*` misses extensionless names.
 - The supported [Git ignore](https://git-scm.com/docs/gitignore) subset includes comments, blank lines, `/` anchoring, directory suffixes, `*`, `?`, simple character classes, recursive `**` and ordered `!` exceptions. Matching is case-sensitive, equivalent to testing with `core.ignoreCase=false`. An excluded directory prunes its descendants. Escaped patterns, braces, drive paths, empty path segments and traversal components are unsupported.
-- Common build directories, caches, temporary files, databases and indexes are excluded independently of the rules. The scanner rejects unsafe names, case collisions, nested Git checkouts, symlinks, Windows reparse points, multiply linked files and common credential or private key signatures. See [the selection code](src/selection.rs) for the exact filters.
+- Common build directories, caches, temporary files, databases and indexes are excluded independently of the rules. The scanner rejects unsafe names, case collisions, nested Git checkouts, symlinks, Windows reparse points, multiply linked files and common credential or private key signatures.
 
 Use a stable local directory under your control. This preview cannot guarantee a consistent snapshot during concurrent changes or prevent hostile replacement of parent directories during a scan. Name and key checks cannot identify all secrets. Treat paths and fingerprints as potentially sensitive.
+
+## JSON name filters
+
+[config/selection.json](config/selection.json) defines the defaults bundled at build time. To extend them without rebuilding, save a local JSON file such as `local-rules.json` outside the selected directories.
+
+```json
+{
+  "excluded": {
+    "names": ["generated"],
+    "prefixes": ["draft-"],
+    "suffixes": [".bak"]
+  },
+  "sensitive": {
+    "suffixes": [".vault"]
+  }
+}
+```
+
+```sh
+mergesync status --project demo --root notes --rules local-rules.json --json
+```
+
+Only an explicit `--rules` argument loads additional JSON. Relative paths resolve from the current directory. Each optional list contains literal, case-insensitive matches against one filename or directory name. Use UTF-8 and keep the file within 1 MiB. Empty strings, unknown fields, path separators and wildcards are rejected.
+
+An `excluded` match skips the entry and its descendants. A remaining eligible `sensitive` match stops the preview. Neither kind of name is allowed as a root component. Additional rules can only narrow the selection. They cannot enable a blocked path or replace the required project `.syncignore`.
 
 ## Output and exit codes
 

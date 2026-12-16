@@ -1,5 +1,6 @@
 //! Local, read-only discovery for MergeSync.
 
+mod rules;
 mod selection;
 
 use std::io;
@@ -80,7 +81,18 @@ impl Status {
 /// Inspect only explicitly approved, project-relative directory trees.
 /// The returned hashes describe current bytes without assuming a baseline.
 pub fn status(project: &Path, roots: &[&str]) -> Result<Status, Error> {
+    status_with_rules(project, roots, None)
+}
+
+/// Extend the bundled filters with an explicitly chosen local JSON file.
+pub fn status_with_rules(
+    project: &Path,
+    roots: &[&str],
+    extra: Option<&Path>,
+) -> Result<Status, Error> {
     let project = selection::project_directory(project)?;
+    let json = extra.map(selection::local_rules).transpose()?;
+    let names = rules::NameRules::load(json.as_deref())?;
     let mut result = Status {
         selection: Selection::NeedsRoots,
         files: Vec::new(),
@@ -88,12 +100,12 @@ pub fn status(project: &Path, roots: &[&str]) -> Result<Status, Error> {
     if roots.is_empty() {
         return Ok(result);
     }
-    let approved = selection::approved_roots(&project, roots)?;
+    let approved = selection::approved_roots(&project, roots, &names)?;
     let Some(policy) = selection::policy(&project)? else {
         result.selection = Selection::NeedsPolicy;
         return Ok(result);
     };
-    result.files = selection::discover(&project, &approved, &policy)?;
+    result.files = selection::discover(&project, &approved, &policy, &names)?;
     result.selection = Selection::Ready;
     Ok(result)
 }

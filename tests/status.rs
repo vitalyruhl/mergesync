@@ -254,6 +254,65 @@ fn rejects_key_markers_split_across_reads() {
 }
 
 #[test]
+fn local_json_extends_the_defaults_only_when_requested() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let local = tempdir().unwrap();
+    let config = local.path().join("rules.json");
+    let custom = || {
+        Command::new(env!("CARGO_BIN_EXE_mergesync"))
+            .args(["status", "--json", "--project"])
+            .arg(dir)
+            .args(["--root", ".Plan", "--rules"])
+            .arg(&config)
+            .output()
+            .unwrap()
+    };
+    put(dir, ".syncignore", "*.tmp\n");
+    put(dir, ".Plan/cache.DB", "db");
+    put(dir, ".Plan/preview-week.md", "draft");
+    put(dir, ".Plan/archive.save", "archive");
+    let rules = r#"{
+        "excluded":{"names":["README"],"prefixes":["Preview-"],"suffixes":[".SAVE"]},
+        "sensitive":{"names":["restricted"],"prefixes":["secure-"],"suffixes":[".vault"]}
+    }"#;
+    put(dir, "config/selection.json", rules);
+    assert_eq!(json(dir, &[".Plan"])["files"].as_array().unwrap().len(), 5);
+    assert_eq!(custom().status.code(), Some(1));
+    fs::write(&config, rules).unwrap();
+    let result = custom();
+    assert!(result.status.success(), "{result:?}");
+    let status: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(status["files"].as_array().unwrap().len(), 2);
+    for name in [
+        "restricted",
+        "SECURE-data",
+        "test.vault",
+        "id_rsa",
+        ".env.local",
+        "data.PFX",
+    ] {
+        let file = dir.join(".Plan").join(name);
+        fs::write(&file, "fixture").unwrap();
+        let out = custom();
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stderr, b"mergesync: SENSITIVE_FILE\n");
+        fs::remove_file(file).unwrap();
+    }
+    for invalid in [
+        "{",
+        r#"{"excluded":{"sufixes":[".temp"]}}"#,
+        r#"{"sensitive":{"names":[""]}}"#,
+    ] {
+        fs::write(&config, invalid).unwrap();
+        let out = custom();
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stderr, b"mergesync: INVALID_POLICY\n");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn missing_or_blank_policy_never_selects_the_checkout() {
     let tmp = fixture();
     let dir = tmp.path();

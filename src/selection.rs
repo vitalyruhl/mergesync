@@ -1,4 +1,4 @@
-use crate::{Error, FileStatus};
+use crate::{Error, FileStatus, rules::NameRules};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -107,67 +107,6 @@ fn validate_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn excluded(name: &str) -> bool {
-    matches!(
-        name,
-        ".temp"
-            | ".cache"
-            | "target"
-            | "build"
-            | "dist"
-            | "node_modules"
-            | ".venv"
-            | ".syncignore"
-            | ".ssh"
-            | ".aws"
-            | ".gnupg"
-            | ".vscode"
-            | "vector_store"
-            | "index"
-            | "indexes"
-    ) || [
-        ".db",
-        ".db-wal",
-        ".db-shm",
-        ".sqlite",
-        ".sqlite3",
-        ".sqlite-wal",
-        ".sqlite-shm",
-        ".tmp",
-        ".lock",
-        ".log",
-        ".swp",
-        ".faiss",
-        ".hnsw",
-        "~",
-    ]
-    .iter()
-    .any(|s| name.ends_with(s))
-}
-
-fn sensitive(name: &str) -> bool {
-    matches!(
-        name,
-        ".env"
-            | "credentials"
-            | "credentials.json"
-            | "token"
-            | "tokens"
-            | "token.json"
-            | "tokens.json"
-            | "id_rsa"
-            | "id_dsa"
-            | "id_ecdsa"
-            | "id_ed25519"
-            | ".netrc"
-            | ".git-credentials"
-            | ".npmrc"
-    ) || name.starts_with(".env.")
-        || [".key", ".pem", ".pfx", ".p12", ".ppk", ".kdbx", ".jks"]
-            .iter()
-            .any(|s| name.ends_with(s))
-}
-
 fn reject_checkout(dir: &Path) -> Result<(), Error> {
     match fs::symlink_metadata(dir.join(".git")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -176,14 +115,18 @@ fn reject_checkout(dir: &Path) -> Result<(), Error> {
     }
 }
 
-pub(super) fn approved_roots<'a>(project: &Path, roots: &[&'a str]) -> Result<Vec<&'a str>, Error> {
+pub(super) fn approved_roots<'a>(
+    project: &Path,
+    roots: &[&'a str],
+    filters: &NameRules,
+) -> Result<Vec<&'a str>, Error> {
     let mut approved = Vec::new();
     for &root in roots {
         let mut current = project.to_owned();
         for part in root.split('/') {
             validate_name(part)?;
             let lower = part.to_lowercase();
-            if excluded(&lower) || sensitive(&lower) {
+            if filters.excluded.matches(&lower) || filters.sensitive.matches(&lower) {
                 return Err(Error::UnsafePath);
             }
             // Require exact spelling even on case-insensitive filesystems. This
@@ -214,24 +157,42 @@ pub(super) fn approved_roots<'a>(project: &Path, roots: &[&'a str]) -> Result<Ve
     Ok(approved)
 }
 
-pub(super) fn policy(project: &Path) -> Result<Option<Gitignore>, Error> {
-    let path = project.join(".syncignore");
-    let metadata = match fs::symlink_metadata(&path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        other => checked(other?)?,
-    };
+pub(super) fn local_rules(path: &Path) -> Result<String, Error> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::UnsafePath)?;
+    validate_name(name)?;
+    let parent = path.parent().ok_or(Error::UnsafePath)?;
+    let dir = project_directory(if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    })?;
+    read_policy(&dir.join(name))
+}
+
+fn read_policy(path: &Path) -> Result<String, Error> {
+    let metadata = checked(fs::symlink_metadata(path)?)?;
     const LIMIT: u64 = 1024 * 1024;
     if !metadata.is_file() || metadata.len() > LIMIT {
         return Err(Error::InvalidPolicy);
     }
     let mut bytes = Vec::new();
-    open_single_file(&path)?
+    open_single_file(path)?
         .take(LIMIT + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
         return Err(Error::InvalidPolicy);
     }
-    let source = std::str::from_utf8(&bytes).map_err(|_| Error::InvalidPolicy)?;
+    String::from_utf8(bytes).map_err(|_| Error::InvalidPolicy)
+}
+
+pub(super) fn policy(project: &Path) -> Result<Option<Gitignore>, Error> {
+    let source = match read_policy(&project.join(".syncignore")) {
+        Err(Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        other => other?,
+    };
     let mut builder = GitignoreBuilder::new(".");
     builder.allow_unclosed_class(false);
     for line in source.trim_start_matches('\u{feff}').lines() {
@@ -259,6 +220,7 @@ pub(super) fn discover(
     project: &Path,
     roots: &[&str],
     rules: &Gitignore,
+    filters: &NameRules,
 ) -> Result<Vec<FileStatus>, Error> {
     let mut files = Vec::new();
     let mut pending = Vec::new();
@@ -292,10 +254,10 @@ pub(super) fn discover(
             }
             let meta = checked(fs::symlink_metadata(entry.path())?)?;
             let path = format!("{dir}/{name}");
-            if excluded(&lower) || rules.matched(&path, meta.is_dir()).is_ignore() {
+            if filters.excluded.matches(&lower) || rules.matched(&path, meta.is_dir()).is_ignore() {
                 continue;
             }
-            if sensitive(&lower) {
+            if filters.sensitive.matches(&lower) {
                 return Err(Error::SensitiveFile);
             }
             if meta.is_dir() {
