@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.5–v0.1.7 (unreleased)
+
+The manual [APT archive workflow](packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
+
 ## v0.1.4 (unreleased)
 
 MCP now reports the new revision after a remote restart. The operator must review the restart in the CLI. The confirmation token stays out of MCP responses.

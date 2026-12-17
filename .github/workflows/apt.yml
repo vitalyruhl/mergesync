@@ -1,0 +1,111 @@
+name: Sign APT archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Reviewed 40-character main commit at the protected release tag
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+
+jobs:
+  build:
+    if: github.repository == 'vitalyruhl/mergesync' && github.ref_type == 'tag' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require reviewed tag and successful main push CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I packaging/debian/apt_release.py preflight
+      - name: Build CLI and MCP packages
+        run: bash packaging/debian/build.sh "$GITHUB_WORKSPACE" packages --with-mcp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt-packages
+          path: packages/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      manifest: ${{ steps.index.outputs.manifest }}
+      digest: ${{ steps.index.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/debian
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apt-packages
+          path: archive/pool
+          digest-mismatch: error
+      - name: Verify package identities and prepare archive for review
+        id: index
+        run: |
+          python3 -I packaging/debian/apt_release.py index archive
+          {
+            echo "Commit $GITHUB_SHA"
+            echo '~~~'
+            sha256sum archive/pool/*.deb archive/Release
+            cat archive/Release
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt-unsigned
+          path: archive/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: apt-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /packaging/debian/apt_release.py
+            /packaging/debian/sign-release.sh
+      - name: Recheck tag, main, CI and owner approval before accessing signing secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INDEX_MANIFEST: ${{ needs.verify.outputs.manifest }}
+          RELEASE_SHA256: ${{ needs.verify.outputs.digest }}
+        run: |
+          python3 -I packaging/debian/apt_release.py approve
+          python3 -I packaging/debian/apt_release.py render > Release
+      - name: Sign only the reconstructed Release metadata
+        env:
+          APT_PRIMARY: 84A6CEF2712B179927915AD4EBCD80B6BDD6AED0
+          APT_SIGNER: 02C30E75D653A8FC3E149F690581A89E7718919E
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          APT_PASSPHRASE: ${{ secrets.APT_PASSPHRASE }}
+        run: bash packaging/debian/sign-release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt-signatures
+          path: |
+            signatures/InRelease
+            signatures/Release.gpg
+          if-no-files-found: error
+          retention-days: 7

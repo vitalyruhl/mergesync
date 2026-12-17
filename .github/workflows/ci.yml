@@ -38,3 +38,12 @@ jobs:
         run: cargo +stable test --locked --test shared_target -- --ignored
       - name: Build release binaries
         run: cargo +stable build --locked --release --all-features
+      - name: Test APT gates and disposable signing on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v apt-ftparchive >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apt-utils
+          fi
+          python3 -IB packaging/debian/test_apt_release.py
+          bash packaging/debian/test-signing.sh
