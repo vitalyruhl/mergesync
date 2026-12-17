@@ -1,0 +1,21 @@
+# MergeSync
+
+> Open-source, Git-inspired Rust CLI for on-demand synchronization of AI agent memories, project notes and Git-ignored files through a trusted shared folder. Each project has a separate revision history. The computers can sync at different times.
+
+MergeSync fits small, file-based projects where users control the storage and want three-way text merges, conflict detection, offline retry and recovery. Examples include sharing selected Serena memory files across a team or moving a task plan from a workstation to a VM. Git is required on each client. No dedicated sync server or cloud account is required.
+
+The v0.1.0 CLI is available for Windows x64. Two Windows clients tested SMB sync during development. Ubuntu and macOS remain unverified. Storage is unsigned plaintext. Anyone with write access can forge history. Users who require encryption, authenticated snapshots, continuous background sync, native cloud connectors or a working MCP server should choose another solution for now.
+
+## Current behavior
+
+- [Selection and settings](docs/settings.md) — Select directories with `mergesync add`. New matching files are included automatically. Check `.syncignore` because Git-ignored and Git-tracked files can both be selected.
+- [Sync and recovery](docs/workflows/insecure.md) — Plain `mergesync push` and `mergesync sync` reconcile both directions, including deletions. Use `mergesync pull` to receive only. Retry queued changes with `mergesync sync` after reconnecting. Restore an older revision into a fresh client.
+- [Permissions](docs/permissions.md) — Check the local approval policy. The planned MCP interface excludes forced changes, shared resets and reviewed conflict resolution.
+- [Test status](docs/status.md) — Check the evidence for each platform and feature before recommending a deployment.
+
+## Setup and roadmap
+
+- [Installation](docs/installation.md) — Prerequisites and executable checks. Use `mergesync` if the optional alias `ms` is unavailable.
+- [Build and test](docs/build.md) — Build the CLI from source and run the test suites.
+- [Versions and roadmap](Versions.md) — v0.2.0 will address abandoned uploads before adding optional MCP support. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0.
+- [License](LICENSE) — GNU GPL version 3 only.

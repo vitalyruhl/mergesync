@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Build from source](build.md) · [First synchronization](workflows/insecure.md)
 
-The development CLI is portable. Use a local copy of a trusted build for your operating system and architecture. If you have the source tree, follow the [build guide](build.md) first. Git must be available on PATH at runtime. Rust and Cargo are needed only on the build machine.
+The CLI is portable. Use a local copy of a trusted build for your operating system and architecture. If you have the source tree, follow the [build guide](build.md) first. Git must be available on PATH at runtime. Rust and Cargo are needed only on the build machine.
 
 **Use `mergesync` as the primary command.** The CLI follows Git-style syntax. The optional alias `ms` invokes the same interface. MergeSync does not register a shell alias, install an `ms` command by default or replace an existing command. If `ms` is already taken, keep it and use `mergesync`. Check with `Get-Command ms -All` in PowerShell or `command -v ms` in a Unix shell before considering the alias.
 
@@ -16,12 +16,14 @@ The following portable alternatives use a fresh directory. Pick a directory name
 
 ## Windows
 
-From the repository root in PowerShell, check the build and copy only the primary executable to a new directory. Choose a fresh directory name if it already exists.
+Download the Windows x64 ZIP and `SHA256SUMS.txt` from the [v0.1.0 release](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0). In the download directory, run `Get-FileHash -Algorithm SHA256 .\mergesync-0.1.0-windows-x86_64.zip` and compare the entire hash with the entry in `SHA256SUMS.txt`. Stop if the values differ. Extract the ZIP to a fresh directory, open PowerShell there and run `.\mergesync.exe --version`. Expect `mergesync 0.1.0`. The optional helper stays inactive until an administrator installs it. The ZIP does not register an alias.
+
+For a local source build, run the following from the repository root in PowerShell.
 
 ```powershell
 git --version
 Get-FileHash -Algorithm SHA256 -LiteralPath .\target\release\mergesync.exe
-$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.0.16'
+$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.1.0'
 New-Item -ItemType Directory -Path $bin -ErrorAction Stop
 [IO.File]::Copy((Resolve-Path .\target\release\mergesync.exe).Path, (Join-Path $bin 'mergesync.exe'), $false)
 $env:Path = "$bin;$env:Path"
@@ -39,7 +41,7 @@ Build a native Linux executable. From the repository root, use a shell with Git 
 ```sh
 git --version
 sha256sum ./target/release/mergesync
-bin="$HOME/.local/mergesync-0.0.16"
+bin="$HOME/.local/mergesync-0.1.0"
 mkdir -p "$HOME/.local"
 mkdir "$bin" && cp -n ./target/release/mergesync "$bin/"
 export PATH="$bin:$PATH"
@@ -52,9 +54,9 @@ The Ubuntu instructions still need a native platform test.
 
 ## Planned distribution
 
-The first public release (v0.1.0) will offer direct CLI downloads for verified platforms. After publication we plan to try a [WinGet package from a portable ZIP](https://devblogs.microsoft.com/commandline/windows-package-manager-1-4/) and an [Ubuntu package installable locally with APT](https://ubuntu.com/os/docs/latest/tutorial/learn-the-command-line/managing-software/). Availability through a configured APT repository is a separate step. Neither channel is available yet.
+We plan to try a [WinGet package from a portable ZIP](https://devblogs.microsoft.com/commandline/windows-package-manager-1-4/) and an [Ubuntu package installable locally with APT](https://ubuntu.com/os/docs/latest/tutorial/learn-the-command-line/managing-software/). Availability through a configured APT repository is a separate step. Neither channel is available yet.
 
-The plan calls for a native Ubuntu installation test with APT before MCP development, followed by WinGet and APT upgrade tests at v0.2.0. The CLI will remain usable on its own. The Windows installer planned for v1.0.0 will let you choose a user or machine installation, change the application directory and omit the MCP server. A CLI-only installation should stay CLI-only during upgrades. The UAC helper is independent of MCP.
+The plan calls for a native Ubuntu installation test with APT before MCP development. At v0.2.0, test WinGet and APT upgrades from v0.1.x with and without the optional MCP server. The CLI will remain usable on its own. The Windows installer planned for v1.0.0 will let you choose a user or machine installation, change the application directory and omit the MCP server. A CLI-only installation should stay CLI-only during upgrades. The UAC helper is independent of MCP.
 
 ## Optional protected profiles
 

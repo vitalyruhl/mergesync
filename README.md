@@ -1,17 +1,25 @@
 # MergeSync
 
+MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
+
+**[Download v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) · Windows x64 · Unsigned plaintext**
+
+[First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
+
 ## Why MergeSync exists
 
-You push your code, switch computers and discover that your working notes and AI assistant memories stayed behind. MergeSync gives selected folders their own revision history on a shared drive. Sync on demand, even if the other computer is offline.
-
-- **Share project memories with your team.** Sync decisions, open tasks and troubleshooting notes so teammates and their AI assistants can pick up where you left off. Keep personal notes outside the shared selection.
-- **Merge edits.** A normal sync combines independent edits to the same file. If changes conflict, MergeSync preserves both versions for review.
-- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to recover the latest files or inspect an earlier revision in a separate folder. The shared history stays intact.
-- **Let AI agents handle routine sync (planned for v0.1.x).** The optional Model Context Protocol (MCP) server will let an agent check for changes, pull shared memories and publish updates directly from your AI client. Conflict resolution, forced changes and history resets will [stay in the CLI](docs/permissions.md#command-matrix).
+You push your code, switch computers and discover that the notes explaining your last decision stayed behind. MergeSync lets you share those notes without adding them to the project's Git history. When two people edit the same document, a normal sync combines independent changes and preserves conflicting versions for review.
 
 [Syncthing](https://docs.syncthing.net/intro/getting-started.html) pairs devices to synchronize folders. [MemSync](https://github.com/gossipcat-ai/memsync/tree/6b21e1c6976057704fcc4db672e7f1d7a9c8b9fd) stores coding agent memory in a GitHub Gist. MergeSync uses a directory both computers can access, such as an SMB share on a NAS.
 
-The current CLI stores unsigned plaintext on trusted storage. The [roadmap](Versions.md) includes **digital signatures for v0.2.0** and **optional encryption for v0.3.0**.
+## Is MergeSync right for you?
+
+- **Move between a workstation, laptop and VM.** Sync selected folders such as `.Plan` or Serena's `.serena/memories`. New files in those folders are included automatically unless excluded.
+- **Share project knowledge with a team.** Give teammates and their AI assistants the same decisions, open tasks and troubleshooting notes. Keep personal files out of the selection with [`.syncignore`](docs/settings.md).
+- **Work offline.** If the share is unavailable when you sync, MergeSync queues the changes locally. Run `mergesync sync` again after reconnecting.
+- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer or inspect an earlier revision in a separate folder. The shared history stays intact.
+
+**Planned for v0.2.0.** The optional Model Context Protocol (MCP) server will let an AI agent check for changes, pull shared memories and publish updates. Conflict resolution, forced changes and history resets will [stay in the CLI](docs/permissions.md#command-matrix).
 
 ## How sync works
 
@@ -38,13 +46,22 @@ sequenceDiagram
     S-->>A: Revision 2 with the updated plan
 ```
 
-Tested an SMB share on a NAS. OneDrive and VPS storage are unverified examples and require a compatible shared folder.
+## Capabilities and limitations
+
+| Area | Current support |
+| --- | --- |
+| File selection | Git-ignored, untracked and tracked files in selected folders. |
+| Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
+| AI agent memory | File-based sharing works today. The optional MCP server is planned for v0.2.0. |
+| Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
+| Platforms | Windows x64 tested. Ubuntu awaits native validation. macOS is untested. |
+| Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
+
+**Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
 
 ## Getting started
 
-**Development build · Windows x64 tested.** Use a trusted share and keep an independent backup. Anyone who can read the share can read the snapshots. Anyone who can write to it can forge history. Checksums help detect corruption.
-
-The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an optional alias. If another program or shell alias already uses `ms`, leave it unchanged and use `mergesync` throughout. See the [function and test matrix](docs/status.md) for what has been verified.
+The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an optional alias. If another program or shell alias already uses `ms`, leave it unchanged and use `mergesync` throughout.
 
 | Start here | What you will find |
 | --- | --- |
@@ -56,11 +73,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 
 ## Workflows
 
-| Mode | Protection | Availability |
-| --- | --- | --- |
-| [Insecure](docs/workflows/insecure.md) | Unsigned plaintext on trusted storage | Available in the development CLI |
-| [Signed](docs/workflows/signed.md) | Verify the sender and integrity of readable snapshots | Planned for v0.2.0 |
-| [Encrypted](docs/workflows/encrypted.md) | Limit access to authorized recipients, with optional signing | Planned for v0.3.0 |
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for the current CLI. The [signed](docs/workflows/signed.md) and [encrypted](docs/workflows/encrypted.md) guides describe planned workflows.
 
 ## Contribution policy
 

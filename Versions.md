@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## [v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0)
+
+First standalone CLI release for Windows x64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The portable ZIP includes the optional Windows approval helper. See the [installation guide](docs/installation.md) before enabling it.
+
 ## Development history
 
 | Versions | Main changes |
@@ -22,11 +26,10 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 
 | Milestone | Target |
 | --- | --- |
-| v0.1.0 | Standalone CLI for unsigned plaintext on trusted storage already accessible to the user. Publish setup guidance, verified platforms, limitations and the roadmap. |
 | After v0.1.0 | Attempt WinGet distribution and test the installed Windows package on two computers. Test an APT installation on Ubuntu before MCP development. |
-| v0.1.x | Develop the optional MCP server after the Ubuntu test. Verify CLI and MCP interoperability on SMB. Keep a CLI-only installation available. |
-| v0.2.0 | First add safe cleanup of abandoned temporary uploads, then signing and publisher verification. Test upgrades from v0.1.x via WinGet and APT. |
-| v0.3.0 | Optional encryption with independent signing and recovery. |
+| v0.2.0 | First add safe cleanup of abandoned temporary uploads, then the optional MCP server. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
+| v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
+| v0.4.0 | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
 | v1.0.0 | Windows installer with user and machine scope, a choice of installation directory and optional components. Support installation and upgrades without MCP. |
 

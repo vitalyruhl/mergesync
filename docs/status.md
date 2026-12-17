@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-Development build **0.0.16**. Agent tests use synthetic data. HITL means human-in-the-loop acceptance by an operator. A pending or unavailable test leaves that combination unverified.
+The two-client SMB and interactive Windows checks below used development build **0.0.16**. Check [v0.1.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) for the tests run on the release build. Agent tests use synthetic data. HITL means human-in-the-loop acceptance by an operator. A pending or unavailable test leaves that combination unverified.
 
 | Function or platform | Implementation | Agent verification | HITL |
 | --- | --- | --- | --- |

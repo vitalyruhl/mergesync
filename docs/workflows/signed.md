@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [Encrypted workflow](encrypted.md)
 
-**Planned for v0.2.0.** The current CLI supports only [unsigned plaintext](insecure.md). The following example describes the intended behavior. Command names and key formats remain open.
+**Planned for v0.3.0.** The current CLI supports only [unsigned plaintext](insecure.md). The following example describes the intended behavior. Command names and key formats remain open.
 
 ## Example with two trusted publishers
 

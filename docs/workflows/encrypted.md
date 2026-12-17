@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [Signed workflow](signed.md)
 
-**Planned for v0.3.0.** The current CLI stores [unsigned plaintext](insecure.md). This example describes the intended workflow. No encryption commands or key formats are available yet.
+**Planned for v0.4.0.** The current CLI stores [unsigned plaintext](insecure.md). This example describes the intended workflow. No encryption commands or key formats are available yet.
 
 ## Example with two recipients and a recovery key
 
