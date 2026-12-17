@@ -1,4 +1,9 @@
-# MergeSync
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+    <img alt="MergeSync" width="420" src="docs/assets/wordmark-light.svg">
+  </picture>
+</h1>
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
@@ -79,7 +84,9 @@ Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for the curren
 
 Open an issue before starting a feature, a substantial refactor, a breaking change or work affecting permissions, storage or deletion. Small documentation fixes, test improvements and focused bug fixes with a reproduction can go straight to a pull request.
 
-Target `dev-v0.1.x`. For behavior changes and bug fixes, write a failing test first and include both the failing and passing results. A maintainer must approve the final revision and all applicable checks must pass before merge.
+Open pull requests against `main`. A maintainer may change the target to the appropriate development branch before review. Accepted contributions ship in a future release.
+
+For behavior changes and bug fixes, write a failing test first and include both the failing and passing results. A maintainer must review and approve the final revision. All applicable checks must pass before integration.
 
 [Contribution guide](contribution.md) · [Pull request checklist](.github/CONTRIBUTING.md)
 
