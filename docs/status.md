@@ -18,6 +18,12 @@ The two-client SMB and interactive Windows checks below used development build *
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
 | MCP, signing and encryption | Planned | Pending | Pending |
 
+## Interrupted uploads
+
+Starting with development build 0.1.2, a client records the identity and block hashes of its own temporary bundle and revision uploads in local state. On a successful sync or push that transfers history, the original client can remove a leftover file while holding its local writer lock. Status, pull and restore leave these files alone. There is no shared cleanup service.
+
+Recovery requires trusted storage and exclusive control of the local state. It checks the project and target, file identity, creation time, lock availability, link count and contents. A partial upload must end on a verified 64 KiB block boundary. An empty file, an unverified tail, missing evidence or unsupported file metadata can leave temporary files behind. Keep client state for retries. Older clients provide no recovery evidence. Never delete files based only on their names or age.
+
 ## Ubuntu package verification
 
 The first local Debian package, `0.1.0-1`, used the v0.1.0 sources. In an isolated Ubuntu environment, 45 regular tests and two additional storage tests passed. An existing `ms` command and manually provisioned helper survived removal. The native VPS ran the installed CLI without elevated privileges. Both disposable clients reached revision 2 on local storage. The host package inventory matched its original state after removal. Cross-host SMB, WireGuard interruption, APT repository upgrades and interactive sudo authentication remain open.

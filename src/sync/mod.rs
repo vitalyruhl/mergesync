@@ -6,6 +6,7 @@ mod push;
 mod repository;
 mod restart;
 mod store;
+mod upload;
 
 use crate::{Error, selection};
 use repository::Repository;
@@ -476,7 +477,8 @@ impl Client<'_> {
             None
         };
         let mut partial = false;
-        if restore.is_none() && !matches!(action, Action::Pull) {
+        let publishing = restore.is_none() && !matches!(action, Action::Pull);
+        if publishing {
             let last = journal.last();
             let capture = match last {
                 Some(commit) => repo.load(commit, self.id)? != live,
@@ -526,6 +528,10 @@ impl Client<'_> {
             })?;
         }
         let result = self.transfer(&store, &repo, &mut journal, &live, &path, restore);
+        if publishing && result.is_ok() {
+            // Still holding client.lock. Cleanup must never turn a verified sync into a failure.
+            upload::recover(&state, &store);
+        }
         drop(lock);
         if partial {
             return fail(if result.is_ok() {

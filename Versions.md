@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.2 (unreleased)
+
+After a successful sync, the original writer can recover a verified temporary upload left by an interrupted publication. Files from older versions and uncertain matches stay untouched. See [upload recovery](docs/status.md#interrupted-uploads).
+
 ## v0.1.1 (unreleased)
 
 Added light and dark logos to the README. Windows builds now include the MergeSync icon, version and a distinct file description for each executable.

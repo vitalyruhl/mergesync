@@ -43,17 +43,42 @@ pub(super) fn encode<T: Serialize>(obj: &T) -> Result<Vec<u8>> {
 }
 
 pub(super) fn save(path: &Path, bytes: &[u8], replace: bool) -> Result<bool> {
-    let mut file = tempfile::Builder::new()
+    save_inner(path, bytes, replace, None)
+}
+
+fn save_inner(
+    path: &Path,
+    bytes: &[u8],
+    replace: bool,
+    owner: Option<(&Path, &str)>,
+) -> Result<bool> {
+    let mut builder = tempfile::Builder::new();
+    if owner.is_some() {
+        builder.rand_bytes(super::upload::TOKEN_LEN);
+    }
+    let mut file = builder
         .prefix(".upload-")
         .suffix(".tmp")
         .tempfile_in(path.parent().ok_or(INVALID)?)?;
+    let locked = owner.filter(|_| file.as_file().try_lock().is_ok());
+    let receipt =
+        locked.and_then(|(state, id)| super::upload::record(state, id, &file, bytes).ok());
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
+    if locked.is_some() {
+        // A published file must immediately be readable by other clients.
+        file.as_file().unlock()?;
+    }
     let result = if replace {
         file.persist(path)
     } else {
         file.persist_noclobber(path)
     };
+    if result.is_ok()
+        && let Some(local) = receipt
+    {
+        let _ = fs::remove_file(local);
+    }
     match result {
         Err(err) if !replace && err.error.kind() == io::ErrorKind::AlreadyExists => {
             return Ok(false);
@@ -329,15 +354,16 @@ impl Store<'_> {
     ) -> Result<bool> {
         self.check()?;
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
+        let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
-        if !save(&path, &bytes, false)? && self.bundle(generation, item)? != bytes {
+        if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {
             return Err(INVALID);
         }
         self.check()?;
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
         let path = self.path.join(format!("{slot:016}.json"));
-        if !save(&path, &encode(item)?, false)? {
+        if !save_inner(&path, &encode(item)?, false, owner)? {
             return Ok(false);
         }
         self.bundle(generation, item)?;
