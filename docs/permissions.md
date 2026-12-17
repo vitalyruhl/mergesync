@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Settings](settings.md) · [Restart and deletion](workflows/insecure.md#restart-and-deletion)
 
-**Experimental CLI support.** The approval path is implemented. Interactive Windows tests covered an existing profile. Fresh protected setup, disabling protection and native Ubuntu tests remain open. The MCP columns specify future behavior. See the [test matrix](status.md) before relying on enforcement.
+**Experimental CLI support.** The approval path is implemented. Interactive Windows tests covered migration, fresh setup, cancellation, disabling protection and reactivation. Approval by a different account and native Ubuntu tests remain open. The MCP columns specify future behavior. See the [test matrix](status.md) before relying on enforcement.
 
 ## Command matrix
 

@@ -25,7 +25,7 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 | v0.1.0 | Standalone CLI for unsigned plaintext on trusted storage already accessible to the user. Publish setup guidance, verified platforms, limitations and the roadmap. |
 | After v0.1.0 | Attempt WinGet distribution and test the installed Windows package on two computers. Test an APT installation on Ubuntu before MCP development. |
 | v0.1.x | Develop the optional MCP server after the Ubuntu test. Verify CLI and MCP interoperability on SMB. Keep a CLI-only installation available. |
-| v0.2.0 | Signing and publisher verification. Test upgrades from v0.1.x via WinGet and APT. |
+| v0.2.0 | First add safe cleanup of abandoned temporary uploads, then signing and publisher verification. Test upgrades from v0.1.x via WinGet and APT. |
 | v0.3.0 | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
 | v1.0.0 | Windows installer with user and machine scope, a choice of installation directory and optional components. Support installation and upgrades without MCP. |

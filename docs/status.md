@@ -9,10 +9,10 @@ Development build **0.0.16**. Agent tests use synthetic data. HITL means human-i
 | Windows CLI, profiles and file selection | Implemented | Passed locally and on a second Windows client | Existing profile migration and status passed on Windows. File selection pending |
 | Git-inspired syntax and optional `ms` alias | Implemented | Windows build, command collision and long form passed | Pending |
 | Unsigned two-way sync, restore and merge | Implemented | Two Windows clients on SMB passed | Sync and push passed on a protected client. Restore and merge pending |
-| Product Git push, conflicts and retry | Implemented | Disposable Git remotes, reviewed conflict and locked target passed | Pending |
+| Product Git push, conflicts and retry | Implemented | Disposable Git remotes, reviewed conflicts, locked targets and recovery after process termination passed | Pending |
 | Local restart and shared reset | Implemented | Both clients initiated resets. Empty pull preserved excluded data and Git metadata | Passed on the protected client, including cancellation and restart recovery |
 | Forced peer decisions | Implemented | Pull, sync and push passed across the two SMB clients. Reused and stale tokens rejected | Peer rejected a stale token and accepted the reviewed pull with UAC off. Protected force operations pending |
-| Windows UAC and protected profiles | Experimental | Built. Default off, non-interactive denial and forged local setting tested | Approval, denial and file access checks passed for an existing profile. Fresh setup and disabling pending |
+| Windows UAC and protected profiles | Experimental | Default off, changed home directory, mismatched paths, forged setting and non-interactive denial tested | Existing profile migration, fresh setup, cancellation, disabling, reactivation and file permissions passed. A different approving account remains untested |
 | Ubuntu CLI without sudo | Unix code present | No native test | Planned on a separate VPS |
 | Ubuntu protected profiles with sudo | Experimental Linux code | No native build or test | Planned on a separate VPS |
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
@@ -21,6 +21,12 @@ Development build **0.0.16**. Agent tests use synthetic data. HITL means human-i
 ## Limits of this run
 
 During joint Windows testing, `require_UAC` was enabled only on the VM. The VM published revision 1 after the reset. All 21 files on the receiving PC matched their pre-reset SHA-256 hashes after the forced pull. In an ordinary VM terminal, creating and editing a source file and running `git status` succeeded. Git staging and commits under this configuration remain unverified.
+
+In a separate project, canceling protected initialization left no active profile. After successful setup, canceling deactivation preserved the configuration hash. Approved deactivation created a user profile and left an eight-byte `disabled` marker. Reactivation preserved the new JSON format and restored an administrator-owned configuration with read-only access for the caller.
+
+A separate Windows test stopped the sender after it wrote a temporary SMB upload and before it published the next revision. A second computer restored only the complete first revision. On retry the sender published the interrupted capture as revision 2 and a later edit as revision 3. Restoring revision 2 recovered the earlier edit. The second computer pulled revision 3 and verified the 12 MiB payload by SHA-256. A temporary upload file remained until lab cleanup. The SMB connection stayed active.
+
+On a protected checkout, changing `MERGESYNC_HOME` left protection active. The CLI refused mismatched explicit paths, non-interactive deactivation and a non-interactive forced pull. The protected configuration and its permissions stayed unchanged. A separate disposable checkout passed ordinary Git staging, commit and deletion checks.
 
 The Windows suite passed 45 tests in each build configuration, with and without the optional alias. Two additional tests ran on the SMB target. The two clients and a fresh restore matched four files after a shared restart. A competing reset blocked publication. Review and conflict resolution preserved the outstanding change. Storage tests check competing writers and non-replacing publication. The two-machine run uses an existing authenticated SMB session. An exclusive file lock exercises denial, pending replay and incomplete cleanup. A real network outage, a new credential challenge and authentication denial remain unverified.
 
