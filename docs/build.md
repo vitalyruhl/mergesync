@@ -13,6 +13,8 @@ cargo build --locked --release
 
 Cargo builds `mergesync` and the separate `mergesync-approval` helper in `target/release` with the platform suffix. The helper is inactive there. The primary executable is sufficient for ordinary sync. Follow the [installation checks](installation.md) before sharing a build. When dependencies are cached, add `--offline` to Cargo commands.
 
+On Windows, the build embeds [the application icon](assets/mergesync.ico) and the Cargo package version in each executable. The CLI, helper and optional alias have distinct file descriptions in Windows Explorer. The MSVC build uses the Windows SDK resource compiler (`rc.exe`). Other target operating systems skip this step.
+
 To build and test the optional `ms` alias explicitly, use `cargo build --locked --release --features short-alias` and `cargo test --locked --all-features`. Cargo can leave output from older builds in this directory. Copy only the names you intend to use. Never install or expose an `ms` alias if that name is already in use.
 
 ## Verification

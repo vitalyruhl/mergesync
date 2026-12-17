@@ -1,4 +1,9 @@
-# MergeSync
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+    <img alt="MergeSync" width="420" src="docs/assets/wordmark-light.svg">
+  </picture>
+</h1>
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 

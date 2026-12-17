@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.1 (unreleased)
+
+Added light and dark logos to the README. Windows builds now include the MergeSync icon, version and a distinct file description for each executable.
+
 ## [v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0)
 
 First standalone CLI release for Windows x64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The portable ZIP includes the optional Windows approval helper. See the [installation guide](docs/installation.md) before enabling it.
