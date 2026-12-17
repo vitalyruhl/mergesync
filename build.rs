@@ -8,6 +8,8 @@ fn main() -> std::io::Result<()> {
     for (binary, description) in [
         ("mergesync", "MergeSync"),
         ("mergesync-approval", "MergeSync approval helper"),
+        #[cfg(feature = "mcp")]
+        ("mergesync-mcp", "MergeSync MCP server"),
         #[cfg(feature = "short-alias")]
         ("ms", "MergeSync CLI alias"),
     ] {

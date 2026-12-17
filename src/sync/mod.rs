@@ -304,6 +304,20 @@ impl Client<'_> {
     }
 
     pub fn execute(&self, action: Action<'_>) -> Result<Report> {
+        self.execute_inner(action, false)
+    }
+
+    /// MCP may only perform an ordinary transfer. Check pending effects under
+    /// the same client lock as the transfer, before any helper or journal write.
+    #[cfg(feature = "mcp")]
+    pub fn execute_mcp(&self, action: Action<'_>) -> Result<Report> {
+        if !matches!(action, Action::Status | Action::Sync | Action::Pull) {
+            return fail("CLI_REQUIRED");
+        }
+        self.execute_inner(action, true)
+    }
+
+    fn execute_inner(&self, action: Action<'_>, mcp: bool) -> Result<Report> {
         let target = target_path(self.target, self.id)?;
         let state = selection::project_directory(self.state)?;
         let project = selection::project_directory(self.project)?;
@@ -350,6 +364,17 @@ impl Client<'_> {
         let live = files::snapshot(&project, &self.roots, self.rules)?;
         let scope = self.scope()?;
         let mut journal: Journal = if let Some(j) = self.local_journal()? {
+            if mcp
+                && !status
+                && (j.recheck.is_some()
+                    || j.applying.as_ref().is_some_and(|a| a.before.is_some())
+                    || j.pending.iter().any(|p| p.reviewed.is_some()))
+            {
+                return fail("CLI_REQUIRED");
+            }
+            if mcp && !status && j.conflict.is_some() {
+                return fail("CONFLICT");
+            }
             if matches!(action, Action::Sync | Action::Pull)
                 && let Some(profile) = &protected
                 && (j.applying.as_ref().is_some_and(|a| a.before.is_some())
@@ -367,6 +392,9 @@ impl Client<'_> {
                 Err(Error::Io(_)) => Generation::default(),
                 Err(e) => return Err(e),
             };
+            if mcp && !status && generation.slot != 0 {
+                return fail("CLI_REQUIRED");
+            }
             let j = Journal {
                 generation,
                 project: self.id.into(),

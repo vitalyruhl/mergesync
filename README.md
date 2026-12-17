@@ -24,7 +24,7 @@ You push your code, switch computers and discover that the notes explaining your
 - **Work offline.** If the share is unavailable when you sync, MergeSync queues the changes locally. Run `mergesync sync` again after reconnecting.
 - **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer or inspect an earlier revision in a separate folder. The shared history stays intact.
 
-**Planned for v0.2.0.** The optional Model Context Protocol (MCP) server will let an AI agent check for changes, pull shared memories and publish updates. Conflict resolution, forced changes and history resets will [stay in the CLI](docs/permissions.md#command-matrix).
+**Development builds only.** The optional [Model Context Protocol (MCP) server](docs/mcp.md) lets an AI agent inspect changes. Operators can enable ordinary pull and sync at startup. Conflict resolution, forced changes and history resets [stay in the CLI](docs/permissions.md#command-matrix).
 
 ## How sync works
 
@@ -57,7 +57,7 @@ sequenceDiagram
 | --- | --- |
 | File selection | Git-ignored, untracked and tracked files in selected folders. |
 | Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
-| AI agent memory | File-based sharing works today. The optional MCP server is planned for v0.2.0. |
+| AI agent memory | File-based sharing works today. Development builds support an optional [MCP server](docs/mcp.md). |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB testing used Windows clients. macOS is untested. |
 | Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
@@ -74,7 +74,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 | [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) | Send notes to a second computer and bring an edit back. |
 | [Build and test](docs/build.md) | Build both CLI names from source and run the test suites. |
 | [Settings](docs/settings.md) | Choose directories, preview filters and locate the local profile. |
-| [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and planned MCP restrictions. |
+| [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and MCP restrictions. |
 
 ## Workflows
 

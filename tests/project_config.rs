@@ -8,6 +8,9 @@ use tempfile::{TempDir, tempdir};
 
 #[path = "project_config/deletion.rs"]
 mod deletion;
+#[cfg(feature = "mcp")]
+#[path = "project_config/mcp.rs"]
+mod mcp;
 
 struct Lab(TempDir);
 

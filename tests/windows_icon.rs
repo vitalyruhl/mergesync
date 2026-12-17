@@ -8,6 +8,8 @@ fn windows_shell_finds_an_icon_in_each_executable() {
     for path in [
         env!("CARGO_BIN_EXE_mergesync"),
         env!("CARGO_BIN_EXE_mergesync-approval"),
+        #[cfg(feature = "mcp")]
+        env!("CARGO_BIN_EXE_mergesync-mcp"),
         #[cfg(feature = "short-alias")]
         env!("CARGO_BIN_EXE_ms"),
     ] {

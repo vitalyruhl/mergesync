@@ -4,6 +4,14 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.4 (unreleased)
+
+MCP now reports the new revision after a remote restart. The operator must review the restart in the CLI. The confirmation token stays out of MCP responses.
+
+## v0.1.3 (unreleased)
+
+The optional [MCP server](docs/mcp.md) provides status and diff over stdio. Launch with `--allow-sync` to enable ordinary pull and sync. The Debian build can produce a separate server package that requires the exact CLI version. The local APT test repository uses a disposable key. Project snapshots remain unsigned plaintext.
+
 ## v0.1.2 (unreleased)
 
 After a successful sync, the original writer can recover a verified temporary upload left by an interrupted publication. Files from older versions and uncertain matches stay untouched. See [upload recovery](docs/status.md#interrupted-uploads).

@@ -44,3 +44,30 @@ mergesync pull
 cmp "$lab/B/notes/antwort.md" antwort.md
 [[ $(cat local.tmp) == private ]]
 mergesync status
+
+if [[ -x /usr/bin/mergesync-mcp ]]; then
+    [[ $(/usr/bin/mergesync-mcp --version) == "mergesync-mcp ${version%-*}" ]]
+    python3 - "${version%-*}" <<'PY'
+import json
+import subprocess
+import sys
+
+requests = [
+    {"id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": {"name": "package-test", "version": "1"}}},
+    {"method": "notifications/initialized"},
+    {"id": 2, "method": "tools/list"},
+    {"id": 3, "method": "tools/call", "params": {"name": "mergesync_status"}},
+]
+messages = "".join(json.dumps({"jsonrpc": "2.0", **r}) + "\n" for r in requests)
+output = subprocess.check_output(["/usr/bin/mergesync-mcp"], input=messages, text=True, timeout=30)
+hello, listing, status = [json.loads(line)["result"] for line in output.splitlines()]
+if (hello["serverInfo"]["version"] != sys.argv[1]
+        or {t["name"] for t in listing["tools"]} != {"mergesync_status", "mergesync_diff"}
+        or status["structuredContent"]["remote"] != "UP_TO_DATE"
+        or status["structuredContent"]["revision"] != 2):
+    sys.exit("Unexpected MCP response")
+print("MCP version, read-only tools and status verified")
+PY
+fi
