@@ -29,7 +29,7 @@ After merging, verify the integrated revision and applicable CI. Confirm the exa
 
 ## Development versions
 
-Until the first 1.0.0 release candidate, assign the next unused patch version to every testable branch and every subsequent code change, including fixes on the same branch. Update the package version in `Cargo.toml` and the matching entry in `Cargo.lock` together. Rebuilding unchanged code or editing documentation alone keeps the version. Reserve `0.1.0` for the first working CLI and MCP release on a trusted SMB share. After RC1, group changes into patch or minor releases.
+Until the first 1.0.0 release candidate, assign the next unused patch version to every testable branch and every subsequent code change, including fixes on the same branch. Update the package version in `Cargo.toml` and the matching entry in `Cargo.lock` together. Rebuilding unchanged code or editing documentation alone keeps the version. Reserve `0.1.0` for the first public CLI release on a trusted SMB share. After publication, attempt WinGet distribution and test an APT installation on Ubuntu before developing the optional MCP server on the `0.1.x` line. After RC1, group changes into patch or minor releases.
 
 Check `mergesync --version` on every test machine. Once the MCP server is available, compare its reported version with the CLI on each machine. Resolve any mismatch before running a shared test.
 

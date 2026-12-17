@@ -48,7 +48,13 @@ mergesync --version
 mergesync --help
 ```
 
-The Ubuntu instructions still need a native platform test. Windows package distribution through WinGet and an Ubuntu Debian package are planned.
+The Ubuntu instructions still need a native platform test.
+
+## Planned distribution
+
+The first public release (v0.1.0) will offer direct CLI downloads for verified platforms. After publication we plan to try a [WinGet package from a portable ZIP](https://devblogs.microsoft.com/commandline/windows-package-manager-1-4/) and an [Ubuntu package installable locally with APT](https://ubuntu.com/os/docs/latest/tutorial/learn-the-command-line/managing-software/). Availability through a configured APT repository is a separate step. Neither channel is available yet.
+
+The plan calls for a native Ubuntu installation test with APT before MCP development, followed by WinGet and APT upgrade tests at v0.2.0. The CLI will remain usable on its own. The Windows installer planned for v1.0.0 will let you choose a user or machine installation, change the application directory and omit the MCP server. A CLI-only installation should stay CLI-only during upgrades. The UAC helper is independent of MCP.
 
 ## Optional protected profiles
 

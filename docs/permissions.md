@@ -2,11 +2,11 @@
 
 [Overview](../README.md) · [Settings](settings.md) · [Restart and deletion](workflows/insecure.md#restart-and-deletion)
 
-**Experimental CLI support.** The approval path is implemented. Interactive Windows UAC acceptance and native Ubuntu tests are pending. The MCP columns specify future behavior. See the [test matrix](status.md) before relying on enforcement.
+**Experimental CLI support.** The approval path is implemented. Interactive Windows tests covered an existing profile. Fresh protected setup, disabling protection and native Ubuntu tests remain open. The MCP columns specify future behavior. See the [test matrix](status.md) before relying on enforcement.
 
 ## Command matrix
 
-The host-local setting `require_UAC` defaults to `false`. **Allowed** still requires normal filesystem access, caller authorization and all command checks. **Approval** requires the operating system to authorize that operation. **Blocked** means the MCP server must refuse the request, including an equivalent operation under another name.
+The host-local setting `require_UAC` defaults to `false`. Each client enforces its own setting. Enabling it on one computer leaves other clients free to change the shared history under their own local policies. **Allowed** still requires normal filesystem access, caller authorization and all command checks. **Approval** requires the operating system to authorize that operation. **Blocked** means the MCP server must refuse the request, including an equivalent operation under another name.
 
 | Operation | CLI off | MCP off | CLI on | MCP on |
 | --- | --- | --- | --- | --- |

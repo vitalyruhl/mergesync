@@ -18,11 +18,16 @@ See the [implementation and test matrix](docs/status.md) for platform evidence a
 
 ## Planned releases
 
+The CLI is a standalone product. Its first release covers synchronization, conflict handling and recovery on trusted storage. MCP, signing and encryption extend that workflow in later releases.
+
 | Milestone | Target |
 | --- | --- |
-| v0.1.0 | First public release after CLI and MCP exchange unsigned plaintext successfully on a trusted SMB share. Include setup instructions, limitations and the roadmap. |
-| v0.2.0 | Signing and publisher verification. |
+| v0.1.0 | Standalone CLI for unsigned plaintext on trusted storage already accessible to the user. Publish setup guidance, verified platforms, limitations and the roadmap. |
+| After v0.1.0 | Attempt WinGet distribution and test the installed Windows package on two computers. Test an APT installation on Ubuntu before MCP development. |
+| v0.1.x | Develop the optional MCP server after the Ubuntu test. Verify CLI and MCP interoperability on SMB. Keep a CLI-only installation available. |
+| v0.2.0 | Signing and publisher verification. Test upgrades from v0.1.x via WinGet and APT. |
 | v0.3.0 | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
+| v1.0.0 | Windows installer with user and machine scope, a choice of installation directory and optional components. Support installation and upgrades without MCP. |
 
 Add a new group when a meaningful capability or compatibility change lands. Keep routine fixes within the relevant range. Record release dates only after publication.
