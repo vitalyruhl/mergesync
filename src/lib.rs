@@ -1,7 +1,8 @@
-//! Local, read-only discovery for MergeSync.
+//! Discovery and versioned synchronization through trusted storage.
 
 mod rules;
 mod selection;
+pub mod sync;
 
 use std::io;
 use std::path::Path;
@@ -12,6 +13,8 @@ pub enum Error {
     InvalidPolicy,
     UnsafePath,
     SensitiveFile,
+    Reinitialized { token: String, revision: usize },
+    Sync(&'static str),
 }
 
 impl From<io::Error> for Error {
@@ -27,6 +30,8 @@ impl Error {
             Self::InvalidPolicy => "INVALID_POLICY",
             Self::UnsafePath => "UNSAFE_PATH",
             Self::SensitiveFile => "SENSITIVE_FILE",
+            Self::Reinitialized { .. } => "REMOTE_REINITIALIZED",
+            Self::Sync(code) => code,
         }
     }
 }

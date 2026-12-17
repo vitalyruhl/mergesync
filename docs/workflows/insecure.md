@@ -1,0 +1,140 @@
+# Insecure workflow with unsigned plaintext
+
+[Overview](../../README.md) · [Installation](../installation.md) · [Settings](../settings.md) · [Permissions](../permissions.md)
+
+**Use trusted storage and disposable data.** Storage readers can read every version and a writer can forge history. Keep a separate backup. Protect both the local state and the exchange. Pause other writers to the working files during each transfer.
+
+## First exchange between two clients
+
+Create the following layout in a new disposable directory. For two computers, put one project on each computer and use the same accessible storage directory. Keep both projects and their private states on local disks.
+
+```text
+lab/
+  a/
+    .syncignore
+    notes/
+      hello.md
+  b/
+    .syncignore
+    notes/
+  exchange/
+```
+
+Put the same line `*.tmp` in both policy files with identical bytes. Put `hello from A` in `a/notes/hello.md`. Leave `b/notes` and `exchange` empty. In the following commands, replace `EXCHANGE_PATH` with the absolute path visible to that client. For SMB, use a quoted UNC path such as `"\\server\share\demo-exchange"` on Windows or a mounted path such as `"/mnt/share/demo-exchange"` on Ubuntu. Authenticate through the operating system.
+
+### Client A
+
+Run inside `a`. Only the first client initializes the empty target.
+
+```sh
+mergesync init --id demo
+mergesync add notes
+mergesync remote add origin "EXCHANGE_PATH" --init
+mergesync doctor
+mergesync push
+```
+
+Expect revision 1. Here `origin` names a MergeSync storage directory. Plain `mergesync push` reconciles selected files in both directions. It leaves product Git alone.
+
+### Client B
+
+Run inside `b`. Use the same ID even when checkout names differ.
+
+```sh
+mergesync init --id demo
+mergesync add notes
+mergesync remote add origin "EXCHANGE_PATH"
+mergesync pull
+```
+
+Check that `notes/hello.md` matches A. Create `notes/answer.md` with the text `hello from B`. Then run the following commands inside `b`.
+
+```sh
+mergesync diff
+mergesync sync
+```
+
+Expect an addition in the diff and revision 2 after sync. Return to `a` and run the following commands.
+
+```sh
+mergesync pull
+mergesync status
+```
+
+Both files should now exist on A. Expect `UP_TO_DATE`, revision 2 and zero pending captures.
+
+## Everyday use
+
+| Command | Behavior |
+| --- | --- |
+| `mergesync push`, `mergesync push origin`, `mergesync sync` | Reconcile selected files **in both directions**, including deletions. Product Git is untouched. |
+| `mergesync pull` | Receive only. Refuses local changes, pending work or a conflict. |
+| `mergesync status`, `mergesync diff` | Check progress or list local additions, modifications and deletions since the last applied snapshot. Diff works offline. |
+| `mergesync log`, `mergesync history` | List verified target revisions, newest first. |
+| `mergesync list`, `mergesync add DIR...`, `mergesync remove DIR...` | Inspect or adjust selected roots before the first capture. Removing a root leaves files on disk. |
+| `mergesync remote list`, `mergesync remote test origin`, `mergesync remote remove origin` | Inspect, check the marker or detach the single target. Detaching preserves shared files. |
+| `mergesync config list`, `mergesync config get state`, `mergesync config set format json` | Inspect settings, locate private state or set the output default. Override with `--short` or `--json`. |
+| `mergesync doctor` | Check Git availability and configured status, including target history and bundle checksums. |
+
+Choose each directory once with `mergesync add`. A new matching file in a nested directory appears automatically. When a regular pull reports `LOCAL_CHANGES`, review `mergesync diff` and use `mergesync sync` to reconcile independent edits. [Understand the effects on Git-tracked files](../settings.md#local-profile) before propagating deletions.
+
+## Explicit paths and recovery
+
+For scripting, start with a **separate** disposable layout. This example initializes its own exchange.
+
+Use three separate locations per client. Keep the product directory and its private state directory on local disks. Both clients must see the same dedicated target directory. An existing OS-authenticated SMB session or a mounted path can provide access. Keep passwords out of command lines and project files.
+
+For a local test, create empty directories `a/notes`, `b/notes`, `a-state`, `b-state` and `exchange`. Put the line `*.tmp` in both `a/.syncignore` and `b/.syncignore` using identical bytes. Add a test file under `a/notes`. From their common parent, run the following commands.
+
+```sh
+mergesync init --id demo --target exchange --short
+mergesync sync --id demo --project a --root notes --state a-state --target exchange --json
+mergesync restore --id demo --project b --root notes --state b-state --target exchange --json
+```
+
+Edit the file on B, then run the return trip.
+
+```sh
+mergesync sync --id demo --project b --root notes --state b-state --target exchange --short
+mergesync sync --id demo --project a --root notes --state a-state --target exchange --short
+mergesync status --id demo --project a --root notes --state a-state --target exchange --json
+```
+
+- Target-only `init --id ID --target DIR` runs once on an existing, empty target from outside a configured checkout. Reuse the same project ID, approved roots, policy and optional rules on every client. A changed scope blocks synchronization. Give each checkout its own initially empty state directory and retain it across restarts.
+- `sync` captures the selected files, including deletions, and reconciles in both directions. Keep other writers paused. The client queues local captures for transfer and retry. Rerun `sync` after an outage to replay older captures before newer edits. Keep the complete target history together. Later bundles depend on earlier ones.
+- `restore` needs empty selected roots and a fresh client state. Use `--revision 1` to inspect an earlier revision in a separate directory. A restore never rewinds the shared target.
+- Only `push --remote origin --branch feature` (with configured or explicit paths) performs a **real Git push** of the named local branch to the same remote branch. Repeat `--branch` for several branches. Use a single named remote with identical fetch and push URLs. The client stages a local snapshot before pushing and queues it only for refs Git reports as updated. A partial push returns an error and identifies backup success or pending work. A failed transfer after a successful push reports `PUSH_SUCCEEDED_BACKUP_PENDING`. Retry with `sync`. Ordinary Git pushes and commits do not invoke MergeSync. A previously unseen remote tip may set `missed_capture` on a later wrapped push. Historical working files cannot be reconstructed from that event.
+- Configured `status` reports the software version in JSON, applied revision, remote revision, local changes, pending count and conflict commit. `OFFLINE` means freshness is unknown. If an apply was interrupted, remove the obstruction and rerun `sync`. After `APPLY_RECOVERED`, check the target again for newer updates. File replacement is atomic per file, not across the entire project.
+- On `CONFLICT`, inspect the remote version using a separate restore. Review **all** selected files, incorporate the desired changes locally, then use `resolve` with the same arguments as `sync` plus `--reviewed <conflict-commit>` from `status`. This explicitly publishes the entire reviewed selection, including deletions. A changed remote tip requires another review. The original snapshots remain in local Git history.
+
+This prototype loads snapshots into memory and checks the bundle history on the target. Use small projects and stable directories under your control. It does not preserve filesystem permissions, timestamps or empty directories. Do not edit the journal, Git history, bundles or numbered manifests manually.
+
+## Restart and deletion
+
+### Restart one client
+
+A repeated project `mergesync init` returns `ALREADY_CONFIGURED`. Inspect `mergesync config list` first. `mergesync init --force` resets the **local** applied count to zero, keeps unspecified settings and leaves the project, shared history and peers untouched. A plain reset works offline. Unsynced edits on an established client, pending transfers, interrupted applies and unresolved conflicts block the reset. Finish that work first.
+
+The client retains the last verified receipt and common ancestor in the same state directory. On `RECHECK_REQUIRED`, run `mergesync pull` on a clean client or `mergesync sync` to reconcile. The client verifies the earlier history and imports it again from the beginning. An unchanged snapshot consumes no revision. Explicit options on `init --force` replace only the supplied settings. A supplied root list replaces the whole list. Existing history still binds the project ID and scope. A different `--state` selects a fresh empty directory and leaves the old state behind.
+
+If shared history was shortened or replaced without a valid restart record, `DIVERGED_HISTORY` blocks synchronization. Check the target path and recover the verified history from backup.
+
+### Delete shared revisions and start over
+
+**Destructive operation on trusted storage.** Pause writers, check every client's version, review `mergesync status` and make an independent backup first. From an established client at the current revision, `mergesync init --dangerous-reinit` deletes the current shared revision manifests and their referenced bundles. It keeps the target identity, selection, restart records, local Git histories and working files. The active revision becomes zero. A later `mergesync push` on the initiating client publishes its selected files again. Leave it at zero to let other clients adopt an empty selection.
+
+The reset claims the next numbered slot, so a competing publication can block it. A reset record starts a new generation even if the revision number later matches the old one. A stale client, unfinished transfer, unresolved conflict or interrupted apply blocks initiation. An older client without generation support cannot follow the new history. Upgrade all participants before use.
+
+On an established peer, `mergesync status` and ordinary synchronization stop with `REMOTE_REINITIALIZED` and show the new revision and commands. Review the target and replace `TOKEN` with the exact code from that warning. Only one choice is needed.
+
+| Choice | Effect |
+| --- | --- |
+| `mergesync pull --force --expect TOKEN` | Mirror the new shared selection locally without merging. **Revision zero deletes all selected local files.** Excluded and unrelated files stay in place. |
+| `mergesync sync --force --expect TOKEN` | Combine independent paths from both sides. Different bytes at the same path stop with a conflict. |
+| `mergesync push --force --expect TOKEN` | Publish the local selection as the next shared revision, including deletions. Earlier revisions of the new generation remain available. No product Git push occurs. |
+
+These choices retire the old pending queue. MergeSync retains the prior journal locally and pins displaced bytes in local Git before applying replacements. If the shared generation or tip changes, run `mergesync status` again and review the new choice. A confirmation code identifies a specific target state and does not authenticate a writer.
+
+The restart is committed before old files are removed. `RESET_COMMITTED_CLEANUP_INCOMPLETE` means the new generation is active but cleanup failed. Inspect the share and backup before proceeding. A disconnected writer can leave orphan uploads. The command does not erase unrelated files, local histories, filesystem snapshots or external backups.
+
+For future protection modes see [signed snapshots](signed.md) and [encrypted snapshots](encrypted.md).

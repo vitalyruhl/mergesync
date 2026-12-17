@@ -1,0 +1,116 @@
+# Settings and file selection
+
+[Overview](../README.md) · [Permissions](permissions.md) · [Two-client example](workflows/insecure.md)
+
+## Local profile
+
+Each checkout has a host-local `config.json` and a private state directory. Defaults are under `%LOCALAPPDATA%\MergeSync` on Windows and `$XDG_STATE_HOME/MergeSync` or `~/.local/state/MergeSync` on Linux. An absolute `MERGESYNC_HOME` overrides the base. Keep it outside projects and targets. To reuse an explicit client, run `mergesync init --project PATH --id ID --root notes --state LOCAL_DIR --target TARGET` with its existing settings and rules. Use project-relative names for `--root`. The CLI never loads a destination from synchronized files.
+
+Run commands from the project or a subdirectory. Discovery walks upward to the closest local binding, `.git` or `.syncignore`. Use `mergesync init --project PATH` to select a root explicitly. The default ID is the directory name when valid. Supply `--id` for names containing spaces or non-ASCII characters.
+
+`mergesync add` saves directory selections. There is no per-file staging step. From the project root, select specific directories instead of `mergesync add .` (the project root is refused). All matching new files below those directories appear in `mergesync diff` and participate in the next `mergesync sync` or `mergesync push`. A regular `mergesync pull` stops with `LOCAL_CHANGES` if a new selected file exists only on this client. Use `mergesync sync` to reconcile independent additions. Competing new contents at the same path produce a conflict and preserve both versions.
+
+**Git overlap.** MergeSync uses the selected working files, including untracked, Git-ignored or Git-tracked paths. A received deletion removes a selected working file even when Git tracks it. Product Git's index and commits stay unchanged. A staged edit remains staged with a separate working-tree deletion. Exclude files in `.syncignore` or keep them outside the selected directories if only Git should manage them. Review your selection before syncing. Keep other writers paused throughout the transfer.
+
+## Preview before connecting a target
+
+Create a disposable folder named `demo` with these files.
+
+```text
+demo/
+  .syncignore
+  notes/
+    .drafts/
+      next.md
+    README
+    cache.db
+  src/
+    unrelated.rs
+```
+
+Put the following rules in `demo/.syncignore`.
+
+```gitignore
+/*
+!/notes/
+/notes/**
+!/notes/**/
+!/notes/**/*.md
+!/notes/README
+```
+
+Run both views from the directory containing `demo`.
+
+```sh
+mergesync status --project demo --root notes --short
+mergesync status --project demo --root notes --json
+```
+
+Both views cover `notes/.drafts/next.md` and `notes/README`. Add a new Markdown file in any subdirectory of `notes` and run the commands again. The file count and fingerprint change. Editing an existing file changes the fingerprint even when the count stays the same.
+
+## Local selection
+
+- Choose a local project explicitly. Repeat `--root` for each approved directory. Use exact spelling, project-relative paths and forward slashes. Roots must exist. Overlapping roots produce one entry per file.
+- The single UTF-8 `.syncignore` at the project root can narrow the approved scope. Product Git ignores have no effect. The policy size limit is 1 MiB. Without any effective rules or approved roots, the result contains no files.
+- Inside the approved trees, unmatched files are eligible by default. For an allowlist, start with `/*` and reopen every required parent as in the example. A rule like `*.*` misses extensionless names.
+- The supported [Git ignore](https://git-scm.com/docs/gitignore) subset includes comments, blank lines, `/` anchoring, directory suffixes, `*`, `?`, simple character classes, recursive `**` and ordered `!` exceptions. Matching is case-sensitive, equivalent to testing with `core.ignoreCase=false`. An excluded directory prunes its descendants. Escaped patterns, braces, drive paths, empty path segments and traversal components are unsupported.
+- Common build directories, caches, temporary files, databases and indexes are excluded independently of the rules. The scanner rejects unsafe names, case collisions, nested Git checkouts, symlinks, Windows reparse points, multiply linked files and common credential or private key signatures.
+
+Use a stable local directory under your control. This preview cannot guarantee a consistent snapshot during concurrent changes or prevent hostile replacement of parent directories during a scan. Name and key checks cannot identify all secrets. Treat paths and fingerprints as potentially sensitive.
+
+## JSON name filters
+
+[config/selection.json](../config/selection.json) defines the defaults bundled at build time. To extend them without rebuilding, save a local JSON file such as `local-rules.json` outside the selected directories.
+
+```json
+{
+  "excluded": {
+    "names": ["generated"],
+    "prefixes": ["draft-"],
+    "suffixes": [".bak"]
+  },
+  "sensitive": {
+    "suffixes": [".vault"]
+  }
+}
+```
+
+```sh
+mergesync status --project demo --root notes --rules local-rules.json --json
+```
+
+Use `--rules` or `mergesync config set rules FILE` to select additional JSON. Relative file paths resolve from the current directory. Each optional list contains literal, case-insensitive matches against one filename or directory name. Use UTF-8 and keep the file within 1 MiB. Empty strings, unknown fields, path separators and wildcards are rejected.
+
+An `excluded` match skips the entry and its descendants. A remaining eligible `sensitive` match stops the preview. Neither kind of name is allowed as a root component. Additional rules can only narrow the selection. They cannot enable a blocked path or replace the required project `.syncignore`.
+
+## Configure the checkout
+
+After initialization, inspect the settings from inside the project.
+
+```sh
+mergesync config list
+mergesync config get state
+mergesync config set format json
+mergesync status --short
+mergesync config set format short
+```
+
+The current `config set` keys are `format`, `rules` and the experimental `require_UAC` (default `false`). Use the [approval guide](permissions.md) for protected profiles. Choose rules before the first capture. Keep the same roots, policy bytes and extra rules across devices. A changed scope blocks synchronization with the existing history. Additional output flags apply to a single command.
+
+## Local preview output and exit codes
+
+Use at most one output flag. The default is `--short` unless configured otherwise. For `status` without a configured target, `--short` reports the remote and selection states, file count and first 12 hexadecimal characters of the selection fingerprint. `--json` emits one object with these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Integer `1` |
+| `remote` | `UNCONFIGURED` in local preview mode. No remote freshness claim is possible. |
+| `selection` | `NEEDS_ROOTS`, `NEEDS_POLICY` or `READY` |
+| `files` | Array sorted by relative UTF-8 `path`, each with a lowercase `sha256` of the original bytes |
+| `fingerprint` | SHA-256 of the sorted entries, each encoded as UTF-8 path, a zero byte and the 64 ASCII hex characters of its digest |
+
+Exit code `0` means the command completed. Inspect status fields for availability and pending work. Code `1` indicates an operational error such as `IO_ERROR`, `INVALID_POLICY`, `UNSAFE_PATH`, `SENSITIVE_FILE` or `CONFLICT`. Code `2` indicates invalid usage or incomplete setup such as `NOT_CONFIGURED` or `NEEDS_ROOTS`. Errors go to stderr. Run `mergesync --help` or `mergesync --version` for CLI information.
+
+## Protection settings
+
+The current CLI always uses `UNSIGNED_PLAINTEXT`. The [signature settings](workflows/signed.md) and [recipient settings](workflows/encrypted.md) are planned. Adding these fields manually to the current profile may cause `INVALID_CONFIG`.
