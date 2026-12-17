@@ -4,7 +4,7 @@
 
 MergeSync fits small, file-based projects where users control the storage and want three-way text merges, conflict detection, offline retry and recovery. Examples include sharing selected Serena memory files across a team or moving a task plan from a workstation to a VM. Git is required on each client. No dedicated sync server or cloud account is required.
 
-The v0.1.0 CLI is available for Windows x64. Two Windows clients tested SMB sync during development. Ubuntu and macOS remain unverified. Storage is unsigned plaintext. Anyone with write access can forge history. Users who require encryption, authenticated snapshots, continuous background sync, native cloud connectors or a working MCP server should choose another solution for now.
+The v0.1.0 CLI was tested on Windows x64 and Ubuntu 24.04 AMD64. Two Windows clients tested SMB sync during development. Ubuntu testing used local storage. macOS remains unverified. Storage is unsigned plaintext. Anyone with write access can forge history. Users who require encryption, authenticated snapshots, continuous background sync, native cloud connectors or a working MCP server should choose another solution for now.
 
 ## Current behavior
 

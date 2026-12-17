@@ -13,12 +13,16 @@ The two-client SMB and interactive Windows checks below used development build *
 | Local restart and shared reset | Implemented | Both clients initiated resets. Empty pull preserved excluded data and Git metadata | Passed on the protected client, including cancellation and restart recovery |
 | Forced peer decisions | Implemented | Pull, sync and push passed across the two SMB clients. Reused and stale tokens rejected | Peer rejected a stale token and accepted the reviewed pull with UAC off. Protected force operations pending |
 | Windows UAC and protected profiles | Experimental | Default off, changed home directory, mismatched paths, forged setting and non-interactive denial tested | Existing profile migration, fresh setup, cancellation, disabling, reactivation and file permissions passed. A different approving account remains untested |
-| Ubuntu CLI without sudo | Unix code present | No native test | Planned on a separate VPS |
-| Ubuntu protected profiles with sudo | Experimental Linux code | No native build or test | Planned on a separate VPS |
+| Ubuntu CLI without sudo | Implemented | Ubuntu 24.04.5 AMD64 VPS passed local APT install, two-client sync and removal | Pending |
+| Ubuntu protected profiles with sudo | Experimental | Isolated Ubuntu test passed missing helper, denial, scoped passwordless approval, ACL, normal sync, local reset and disable | Interactive password prompt pending |
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
 | MCP, signing and encryption | Planned | Pending | Pending |
 
-## Limits of this run
+## Ubuntu package verification
+
+The first local Debian package, `0.1.0-1`, used the v0.1.0 sources. In an isolated Ubuntu environment, 45 regular tests and two additional storage tests passed. An existing `ms` command and manually provisioned helper survived removal. The native VPS ran the installed CLI without elevated privileges. Both disposable clients reached revision 2 on local storage. The host package inventory matched its original state after removal. Cross-host SMB, WireGuard interruption, APT repository upgrades and interactive sudo authentication remain open.
+
+## Limits of the Windows run
 
 During joint Windows testing, `require_UAC` was enabled only on the VM. The VM published revision 1 after the reset. All 21 files on the receiving PC matched their pre-reset SHA-256 hashes after the forced pull. In an ordinary VM terminal, creating and editing a source file and running `git status` succeeded. Git staging and commits under this configuration remain unverified.
 

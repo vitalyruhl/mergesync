@@ -1,1 +1,2 @@
 /LICENSE -text
+/packaging/debian/*.sh text eol=lf

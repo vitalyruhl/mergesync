@@ -7,7 +7,7 @@
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-**[Download v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) · Windows x64 · Unsigned plaintext**
+**[Download v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) · Windows x64 · Ubuntu 24.04 AMD64 · Unsigned plaintext**
 
 [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
 
@@ -59,7 +59,7 @@ sequenceDiagram
 | Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
 | AI agent memory | File-based sharing works today. The optional MCP server is planned for v0.2.0. |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
-| Platforms | Windows x64 tested. Ubuntu awaits native validation. macOS is untested. |
+| Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB testing used Windows clients. macOS is untested. |
 | Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
 
 **Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.

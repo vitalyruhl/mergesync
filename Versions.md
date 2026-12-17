@@ -10,7 +10,7 @@ Added light and dark logos to the README. Windows builds now include the MergeSy
 
 ## [v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0)
 
-First standalone CLI release for Windows x64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The portable ZIP includes the optional Windows approval helper. See the [installation guide](docs/installation.md) before enabling it.
+First standalone CLI release for Windows x64 and Ubuntu 24.04 AMD64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The Windows ZIP and the Ubuntu package include the corresponding optional approval helper. See the [installation guide](docs/installation.md) before enabling it.
 
 ## Development history
 
@@ -30,7 +30,7 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 
 | Milestone | Target |
 | --- | --- |
-| After v0.1.0 | Attempt WinGet distribution and test the installed Windows package on two computers. Test an APT installation on Ubuntu before MCP development. |
+| After v0.1.0 | WinGet submission and catalog installation tests on two computers. Local APT installation tested on Ubuntu 24.04 AMD64. Ubuntu network interruption testing remains open. |
 | v0.2.0 | First add safe cleanup of abandoned temporary uploads, then the optional MCP server. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
 | v0.4.0 | Optional encryption with independent signing and recovery. |
