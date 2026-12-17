@@ -17,6 +17,8 @@ On Windows, the build embeds [the application icon](assets/mergesync.ico) and th
 
 To build and test the optional `ms` alias explicitly, use `cargo build --locked --release --features short-alias` and `cargo test --locked --all-features`. Cargo can leave output from older builds in this directory. Copy only the names you intend to use. Never install or expose an `ms` alias if that name is already in use.
 
+Build the [optional MCP server](mcp.md) with `cargo build --release --locked --features mcp`. Test the CLI alone with `cargo test --locked` and the complete feature set with `cargo test --locked --all-features`.
+
 ## Continuous integration
 
 [MergeSync CI](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. Both Ubuntu 24.04 and Windows Server 2025 check formatting, run Clippy, test the default and optional CLI features, run the storage tests and build release binaries. Each runner uses a local temporary directory. Two-host SMB, network interruption and interactive approval tests remain separate.

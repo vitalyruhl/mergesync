@@ -2,8 +2,8 @@
 # Build a native .deb from a clean source tree, without modifying the host.
 set -euo pipefail
 umask 022
-if (( $# != 2 || EUID == 0 )); then
-    echo "Usage (as a regular user): bash build.sh SOURCE_DIRECTORY OUTPUT_DIRECTORY" >&2
+if (( EUID == 0 )) || ! { (( $# == 2 )) || [[ $# == 3 && $3 == --with-mcp ]]; }; then
+    echo "Usage (as a regular user): bash build.sh SOURCE_DIRECTORY OUTPUT_DIRECTORY [--with-mcp]" >&2
     exit 2
 fi
 
@@ -16,16 +16,27 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export CARGO_TARGET_DIR="$work/target"
 export RUSTFLAGS="--remap-path-prefix=$source_dir=/build/mergesync --remap-path-prefix=$work=/build/tmp --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/build/cargo"
-cargo build --locked --release --bin mergesync --bin mergesync-approval
+args=(--bin mergesync --bin mergesync-approval)
+if [[ ${3:-} == --with-mcp ]]; then
+    args+=(--features mcp --bin mergesync-mcp)
+fi
+cargo build --locked --release "${args[@]}"
 bin="$CARGO_TARGET_DIR/release"
 version=$("$bin/mergesync" --version)
 [[ $version =~ ^mergesync\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]]
 version="${BASH_REMATCH[1]}-1"
 name="mergesync_${version}_${arch}.deb"
-if [[ -e "$out/$name" || -e "$out/$name.sha256" ]]; then
-    echo "Use a fresh output directory for $name" >&2
-    exit 1
+packages=("$name")
+if [[ ${3:-} == --with-mcp ]]; then
+    [[ $("$bin/mergesync-mcp" --version) == "mergesync-mcp ${version%-*}" ]]
+    packages+=("mergesync-mcp_${version}_${arch}.deb")
 fi
+for pkg in "${packages[@]}"; do
+    if [[ -e "$out/$pkg" || -e "$out/$pkg.sha256" || -L "$out/$pkg" || -L "$out/$pkg.sha256" ]]; then
+        echo "Use a fresh output directory for $pkg" >&2
+        exit 1
+    fi
+done
 
 root="$work/package"
 doc="$root/usr/share/doc/mergesync"
@@ -86,6 +97,31 @@ Description: Merge selected project files through a trusted shared folder
  Snapshots are unsigned plaintext. Use only trusted storage.
 EOF
 dpkg-deb --root-owner-group --build "$root" "$out/$name"
+if [[ ${3:-} == --with-mcp ]]; then
+    server="$work/server"
+    install -Dm755 "$bin/mergesync-mcp" "$server/usr/bin/mergesync-mcp"
+    mkdir -p "$server/DEBIAN" "$server/usr/share/doc"
+    ln -s mergesync "$server/usr/share/doc/mergesync-mcp"
+    libs=$(dpkg-shlibdeps -O "$server/usr/bin/mergesync-mcp")
+    [[ $libs == shlibs:Depends=?* ]]
+    cat > "$server/DEBIAN/control" <<EOF
+Package: mergesync-mcp
+Version: $version
+Architecture: $arch
+Section: utils
+Priority: optional
+Maintainer: Vitaly Ruhl <66111567+vitalyruhl@users.noreply.github.com>
+Installed-Size: $(du -sk "$server/usr" | cut -f1)
+Depends: mergesync (= $version), ${libs#shlibs:Depends=}
+Homepage: https://github.com/vitalyruhl/mergesync
+Description: Optional MergeSync MCP stdio server
+ Read status and changes for a configured project. Ordinary synchronization
+ requires explicit authorization at launch. No service is registered.
+EOF
+    dpkg-deb --root-owner-group --build "$server" "$out/${packages[1]}"
+fi
 cd "$out"
-sha256sum "$name" > "$name.sha256"
-sha256sum --check "$name.sha256"
+for pkg in "${packages[@]}"; do
+    sha256sum "$pkg" > "$pkg.sha256"
+    sha256sum --check "$pkg.sha256"
+done

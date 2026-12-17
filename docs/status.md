@@ -16,7 +16,8 @@ The two-client SMB and interactive Windows checks below used development build *
 | Ubuntu CLI without sudo | Implemented | Ubuntu 24.04.5 AMD64 VPS passed local APT install, two-client sync and removal | Pending |
 | Ubuntu protected profiles with sudo | Experimental | Isolated Ubuntu test passed missing helper, denial, scoped passwordless approval, ACL, normal sync, local reset and disable | Interactive password prompt pending |
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
-| MCP, signing and encryption | Planned | Pending | Pending |
+| [Optional MCP](mcp.md) | Development from 0.1.3 | Local CLI and stdio tests on Windows and Ubuntu, two Windows clients over SMB on 0.1.3 | Pending |
+| Snapshot signing and encryption | Planned | Pending | Pending |
 
 ## Interrupted uploads
 
@@ -26,7 +27,7 @@ Recovery requires trusted storage and exclusive control of the local state. It c
 
 ## Ubuntu package verification
 
-The first local Debian package, `0.1.0-1`, used the v0.1.0 sources. In an isolated Ubuntu environment, 45 regular tests and two additional storage tests passed. An existing `ms` command and manually provisioned helper survived removal. The native VPS ran the installed CLI without elevated privileges. Both disposable clients reached revision 2 on local storage. The host package inventory matched its original state after removal. Cross-host SMB, WireGuard interruption, APT repository upgrades and interactive sudo authentication remain open.
+The first local Debian package, `0.1.0-1`, used the v0.1.0 sources. In an isolated Ubuntu environment, 45 regular tests and two additional storage tests passed. An existing `ms` command and manually provisioned helper survived removal. The native VPS ran the installed CLI without elevated privileges. Both disposable clients reached revision 2 on local storage. The host package inventory matched its original state after removal. WireGuard interruption, public repository upgrades and interactive sudo authentication remain open. A separate development test stopped the Samba endpoint during an upload. After restart the original writer retried successfully, and a fresh client restored identical bytes from revision 2.
 
 ## Limits of the Windows run
 
