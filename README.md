@@ -1,121 +1,120 @@
 # MergeSync
 
-**AI-assisted development.** The project owner sets the goals and makes release decisions. AI assistance is used to write code, design tests and prepare documentation.
+MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-MergeSync previews which local files would participate in versioned synchronization. The Rust library and the `mergesync` CLI currently implement read-only discovery. They have no storage backend, saved baseline, network client or background service.
+**[Download v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) · Windows x64 · Unsigned plaintext**
 
-## Try it locally
+[First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
 
-Build with stable Rust and Cargo. From the repository directory, run `cargo build --locked --release`. The binary is in `target/release` with the usual platform suffix. The examples below assume the binary is on your PATH.
+## Why MergeSync exists
 
-Create a disposable folder named `demo` with these files.
+You push your code, switch computers and discover that the notes explaining your last decision stayed behind. MergeSync lets you share those notes without adding them to the project's Git history. When two people edit the same document, a normal sync combines independent changes and preserves conflicting versions for review.
 
-```text
-demo/
-  .syncignore
-  notes/
-    .drafts/
-      next.md
-    README
-    cache.db
-  src/
-    unrelated.rs
+[Syncthing](https://docs.syncthing.net/intro/getting-started.html) pairs devices to synchronize folders. [MemSync](https://github.com/gossipcat-ai/memsync/tree/6b21e1c6976057704fcc4db672e7f1d7a9c8b9fd) stores coding agent memory in a GitHub Gist. MergeSync uses a directory both computers can access, such as an SMB share on a NAS.
+
+## Is MergeSync right for you?
+
+- **Move between a workstation, laptop and VM.** Sync selected folders such as `.Plan` or Serena's `.serena/memories`. New files in those folders are included automatically unless excluded.
+- **Share project knowledge with a team.** Give teammates and their AI assistants the same decisions, open tasks and troubleshooting notes. Keep personal files out of the selection with [`.syncignore`](docs/settings.md).
+- **Work offline.** If the share is unavailable when you sync, MergeSync queues the changes locally. Run `mergesync sync` again after reconnecting.
+- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer or inspect an earlier revision in a separate folder. The shared history stays intact.
+
+**Planned for v0.2.0.** The optional Model Context Protocol (MCP) server will let an AI agent check for changes, pull shared memories and publish updates. Conflict resolution, forced changes and history resets will [stay in the CLI](docs/permissions.md#command-matrix).
+
+## How sync works
+
+Start a plan on your desktop, update it on your laptop and bring the changes back. The two computers can be online at different times.
+
+```mermaid
+sequenceDiagram
+    participant A as Desktop
+    participant S as Shared folder<br/>(NAS / OneDrive / VPS)
+    participant B as Laptop
+    Note over A: Write the plan
+    A->>S: mergesync push (revision 1)
+    B->>S: mergesync pull
+    S-->>B: Revision 1
+    Note over B: Update the plan
+    alt Shared folder available
+        B->>S: mergesync sync (revision 2)
+    else Shared folder offline
+        B--xS: mergesync sync
+        Note over B: MergeSync queues the edit locally
+        B->>S: Retry mergesync sync after reconnecting
+    end
+    A->>S: mergesync pull
+    S-->>A: Revision 2 with the updated plan
 ```
 
-Put the following rules in `demo/.syncignore`.
+## Capabilities and limitations
 
-```gitignore
-/*
-!/notes/
-/notes/**
-!/notes/**/
-!/notes/**/*.md
-!/notes/README
-```
-
-Run both views from the directory containing `demo`.
-
-```sh
-mergesync status --project demo --root notes --short
-mergesync status --project demo --root notes --json
-```
-
-Both views cover `notes/.drafts/next.md` and `notes/README`. Add a new Markdown file in any subdirectory of `notes` and run the commands again. The file count and fingerprint change. Editing an existing file changes the fingerprint even when the count stays the same.
-
-## Local selection
-
-- Choose a local project explicitly. Repeat `--root` for each approved directory. Use exact spelling, project-relative paths and forward slashes. Roots must exist. Overlapping roots produce one entry per file.
-- The single UTF-8 `.syncignore` at the project root can narrow the approved scope. Product Git ignores have no effect. The policy size limit is 1 MiB. Without any effective rules or approved roots, the result contains no files.
-- Inside the approved trees, unmatched files are eligible by default. For an allowlist, start with `/*` and reopen every required parent as in the example. A rule like `*.*` misses extensionless names.
-- The supported [Git ignore](https://git-scm.com/docs/gitignore) subset includes comments, blank lines, `/` anchoring, directory suffixes, `*`, `?`, simple character classes, recursive `**` and ordered `!` exceptions. Matching is case-sensitive, equivalent to testing with `core.ignoreCase=false`. An excluded directory prunes its descendants. Escaped patterns, braces, drive paths, empty path segments and traversal components are unsupported.
-- Common build directories, caches, temporary files, databases and indexes are excluded independently of the rules. The scanner rejects unsafe names, case collisions, nested Git checkouts, symlinks, Windows reparse points, multiply linked files and common credential or private key signatures.
-
-Use a stable local directory under your control. This preview cannot guarantee a consistent snapshot during concurrent changes or prevent hostile replacement of parent directories during a scan. Name and key checks cannot identify all secrets. Treat paths and fingerprints as potentially sensitive.
-
-## JSON name filters
-
-[config/selection.json](config/selection.json) defines the defaults bundled at build time. To extend them without rebuilding, save a local JSON file such as `local-rules.json` outside the selected directories.
-
-```json
-{
-  "excluded": {
-    "names": ["generated"],
-    "prefixes": ["draft-"],
-    "suffixes": [".bak"]
-  },
-  "sensitive": {
-    "suffixes": [".vault"]
-  }
-}
-```
-
-```sh
-mergesync status --project demo --root notes --rules local-rules.json --json
-```
-
-Only an explicit `--rules` argument loads additional JSON. Relative paths resolve from the current directory. Each optional list contains literal, case-insensitive matches against one filename or directory name. Use UTF-8 and keep the file within 1 MiB. Empty strings, unknown fields, path separators and wildcards are rejected.
-
-An `excluded` match skips the entry and its descendants. A remaining eligible `sensitive` match stops the preview. Neither kind of name is allowed as a root component. Additional rules can only narrow the selection. They cannot enable a blocked path or replace the required project `.syncignore`.
-
-## Output and exit codes
-
-Choose exactly one view. `--short` reports the remote and selection states, file count and first 12 hexadecimal characters of the selection fingerprint. `--json` emits one object with these fields.
-
-| Field | Meaning |
+| Area | Current support |
 | --- | --- |
-| `schema_version` | Integer `1` |
-| `remote` | Always `UNCONFIGURED` in this version. No remote freshness claim is possible. |
-| `selection` | `NEEDS_ROOTS`, `NEEDS_POLICY` or `READY` |
-| `files` | Array sorted by relative UTF-8 `path`, each with a lowercase `sha256` of the original bytes |
-| `fingerprint` | SHA-256 of the sorted entries, each encoded as UTF-8 path, a zero byte and the 64 ASCII hex characters of its digest |
+| File selection | Git-ignored, untracked and tracked files in selected folders. |
+| Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
+| AI agent memory | File-based sharing works today. The optional MCP server is planned for v0.2.0. |
+| Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
+| Platforms | Windows x64 tested. Ubuntu awaits native validation. macOS is untested. |
+| Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
 
-Exit code `0` means a successful preview, help or version query. Code `1` indicates `IO_ERROR`, `INVALID_POLICY`, `UNSAFE_PATH` or `SENSITIVE_FILE`. Code `2` means `USAGE`. Errors go to stderr without a partial result. Run `mergesync --help` or `mergesync --version` for CLI information.
+**Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
 
-## Development
+## Getting started
 
-### Branch workflow
+The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an optional alias. If another program or shell alias already uses `ms`, leave it unchanged and use `mergesync` throughout.
 
-Reserve `main` for releases, including during early development. Use `dev-v0.1.x` as the long-lived integration branch. Small changes can go directly there.
+| Start here | What you will find |
+| --- | --- |
+| [Installation](docs/installation.md) | Check prerequisites, run the CLI and verify the version. |
+| [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) | Send notes to a second computer and bring an edit back. |
+| [Build and test](docs/build.md) | Build both CLI names from source and run the test suites. |
+| [Settings](docs/settings.md) | Choose directories, preview filters and locate the local profile. |
+| [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and planned MCP restrictions. |
 
-For a larger task, create one short-lived branch from the latest `dev-v0.1.x`. Finish and test it, merge it back into `dev-v0.1.x`, then verify integration and the applicable checks. Delete the merged task branch locally and on the remote if present. Only then start the next task branch from the updated `dev-v0.1.x`. Never stack or run task branches in parallel.
+## Workflows
 
-### Development versions
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for the current CLI. The [signed](docs/workflows/signed.md) and [encrypted](docs/workflows/encrypted.md) guides describe planned workflows.
 
-Until the first 1.0.0 release candidate, assign the next unused patch version to every testable branch and every subsequent code change, including fixes on the same branch. Update the package version in `Cargo.toml` and the matching entry in `Cargo.lock` together. Rebuilding unchanged code or editing documentation alone keeps the version. Reserve `0.1.0` for the first working CLI and MCP release on a trusted SMB share. After RC1, group changes into patch or minor releases.
+## Contribution policy
 
-Check `mergesync --version` on every test machine. Once the MCP server is available, compare its reported version with the CLI on each machine. Resolve any mismatch before running a shared test.
+Open an issue before starting a feature, a substantial refactor, a breaking change or work affecting permissions, storage or deletion. Small documentation fixes, test improvements and focused bug fixes with a reproduction can go straight to a pull request.
 
-### Tests
+Target `dev-v0.1.x`. For behavior changes and bug fixes, write a failing test first and include both the failing and passing results. A maintainer must approve the final revision and all applicable checks must pass before merge.
 
-The integration tests use temporary synthetic directories and require Git on PATH. The test filesystem must allow hard links and directory junctions on Windows or symbolic links on Unix.
+[Contribution guide](contribution.md) · [Pull request checklist](.github/CONTRIBUTING.md)
 
-```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-cargo build --locked --release
-```
+MergeSync is developed with AI assistance.
 
-## License
+## Version History
 
-MergeSync is licensed under [GNU GPL version 3 only](LICENSE) (`GPL-3.0-only`).
+See [Versions.md](Versions.md) for release highlights and the roadmap.
+
+## ToDo / Issues
+
+- [Bugs and feature requests](https://github.com/vitalyruhl/mergesync/issues)
+- [Implementation and test status](docs/status.md)
+
+## Donate
+
+<table align="center" width="100%">
+  <tr>
+    <td align="center" width="50%">Make a one-time donation</td>
+    <td align="center" width="50%">Support ongoing development</td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="https://paypal.me/FamilieRuhl"><img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif" alt="Donate via PayPal"></a>
+    </td>
+    <td align="center">
+      <a href="https://www.patreon.com/join/6555448/checkout"><img src="https://c5.patreon.com/external/logo/become_a_patron_button.png" alt="Become a patron on Patreon" width="200"></a>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Copyright
+
+Copyright © 2026 Vitaly Ruhl
+
+Licensed under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`).

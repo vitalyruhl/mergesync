@@ -1,0 +1,35 @@
+# Build and test
+
+[Overview](../README.md) · [Installation](installation.md) · [Contribution rules](../contribution.md)
+
+Use stable Rust with support for the 2024 edition, Cargo, Git and a native linker. For Windows with the MSVC toolchain, install the C++ build tools and Windows SDK. On Ubuntu, use the native build toolchain. Run the following commands at the repository root.
+
+```sh
+rustc --version
+cargo --version
+git --version
+cargo build --locked --release
+```
+
+Cargo builds `mergesync` and the separate `mergesync-approval` helper in `target/release` with the platform suffix. The helper is inactive there. The primary executable is sufficient for ordinary sync. Follow the [installation checks](installation.md) before sharing a build. When dependencies are cached, add `--offline` to Cargo commands.
+
+To build and test the optional `ms` alias explicitly, use `cargo build --locked --release --features short-alias` and `cargo test --locked --all-features`. Cargo can leave output from older builds in this directory. Copy only the names you intend to use. Never install or expose an `ms` alias if that name is already in use.
+
+## Verification
+
+Run the checks below with the Rust formatting and Clippy components installed. During development, start with the focused test for the behavior you are changing.
+
+The integration tests use temporary synthetic directories and require Git on PATH. The test filesystem must allow hard links and directory junctions on Windows or symbolic links on Unix.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release
+```
+
+For the optional storage tests, set `MERGESYNC_TEST_DIRECTORY` to an absolute path on a trusted, disposable test share and run `cargo test --locked --test shared_target -- --ignored`. Two independent clients on the test machine race to publish changes. The tests also check that the target refuses to replace an occupied revision. Each test creates and removes its own temporary subdirectory.
+
+Use a fresh disposable target for destructive recovery scenarios. Never run these experiments on working project data or an existing backup. An on-machine race test does not establish two-host SMB support for a new build.
+
+The current implementation supports [unsigned plaintext](workflows/insecure.md). There are no build switches to enable the planned [signed](workflows/signed.md) or [encrypted](workflows/encrypted.md) workflows.

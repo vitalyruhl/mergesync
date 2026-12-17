@@ -42,7 +42,10 @@ fn fixture() -> TempDir {
 }
 
 fn cli(args: &[&str]) -> Output {
+    let lab = fixture();
     Command::new(env!("CARGO_BIN_EXE_mergesync"))
+        .current_dir(lab.path())
+        .env("MERGESYNC_HOME", lab.path().join("isolated-home"))
         .args(args)
         .output()
         .unwrap()

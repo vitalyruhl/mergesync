@@ -1,0 +1,481 @@
+//! Host-local bindings. Never take a destination or write authority from
+//! files supplied by a checkout, the synchronization target or a Git remote.
+use super::approval;
+use super::{
+    Client, Error, Journal, Result, Store, digest, fail, read, save, separate, target_path,
+    validate_id,
+};
+use crate::{selection, status_with_rules};
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Remote {
+    pub name: String,
+    pub target: PathBuf,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    schema: u32,
+    pub project: PathBuf,
+    pub id: String,
+    pub roots: Vec<String>,
+    pub state: PathBuf,
+    pub rules: Option<PathBuf>,
+    pub remote: Option<Remote>,
+    pub format: String,
+    #[serde(default, rename = "require_UAC")]
+    pub require_uac: bool,
+    #[serde(skip)]
+    pub(super) policy_hash: Option<String>,
+    #[serde(skip)]
+    file: PathBuf,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InitMode {
+    Ordinary,
+    Protected,
+    Force,
+}
+
+fn home() -> Result<PathBuf> {
+    let path = if let Some(value) = env::var_os("MERGESYNC_HOME") {
+        PathBuf::from(value)
+    } else {
+        #[cfg(windows)]
+        let base = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        #[cfg(not(windows))]
+        let base = env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|v| PathBuf::from(v).join(".local/state")));
+        base.ok_or(Error::Sync("NO_CONFIG_HOME"))?.join("MergeSync")
+    };
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err(Error::UnsafePath);
+    }
+    Ok(path)
+}
+
+fn binding(root: &Path, project: &Path) -> Result<PathBuf> {
+    let key = project.to_str().ok_or(Error::UnsafePath)?;
+    #[cfg(windows)]
+    let key = key.to_lowercase();
+    // Keep room for Git refs and staged file names on Windows. The full
+    // checkout path is checked again on load, independently of this lookup key.
+    Ok(root.join(&digest(key.as_bytes())[..24]).join("config.json"))
+}
+
+fn marker(dir: &Path, name: &str) -> Result<bool> {
+    match fs::symlink_metadata(dir.join(name)) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn discover(explicit: Option<&Path>, initializing: bool) -> Result<(PathBuf, PathBuf)> {
+    let base = home()?;
+    let cwd = selection::project_directory(explicit.unwrap_or(Path::new(".")))?;
+    for dir in cwd.ancestors() {
+        let file = binding(&base, dir)?;
+        if approval::active(dir)?
+            || file.try_exists()?
+            || explicit.is_some()
+            || marker(dir, ".git")?
+            || marker(dir, ".syncignore")?
+        {
+            return Ok((dir.to_owned(), file));
+        }
+    }
+    if initializing {
+        return Ok((cwd.clone(), binding(&base, &cwd)?));
+    }
+    fail("NOT_CONFIGURED")
+}
+
+fn make_dir(path: &Path) -> Result<()> {
+    for parent in path.ancestors() {
+        if parent.try_exists()? {
+            selection::project_directory(parent)?;
+            break;
+        }
+    }
+    fs::create_dir_all(path)?;
+    selection::project_directory(path)?;
+    Ok(())
+}
+
+impl Profile {
+    pub fn init(
+        project: Option<&Path>,
+        id: Option<&str>,
+        state: Option<&Path>,
+        roots: &[&str],
+        rules: Option<&Path>,
+        target: Option<&Path>,
+        mode: InitMode,
+    ) -> Result<Self> {
+        let (project, file) = discover(project, true)?;
+        if mode == InitMode::Force {
+            let mut profile = Self::read_profile(project, file)?;
+            approval::authorize(&profile, "init --force")?;
+            let previous = selection::project_directory(&profile.state)?;
+            let _lock = super::lock_client(&previous)?;
+            let client = profile.client_for(&previous);
+            let mut journal = client.local_journal()?;
+            if let Some(j) = &journal {
+                if !j.pending.is_empty() || j.applying.is_some() || j.conflict.is_some() {
+                    return fail("PENDING_WORK");
+                }
+                let diff = client.diff()?;
+                if !diff.added.is_empty() || !diff.modified.is_empty() || !diff.deleted.is_empty() {
+                    return fail("LOCAL_CHANGES");
+                }
+            }
+            if let Some(id) = id {
+                validate_id(id)?;
+                profile.id = id.into();
+            }
+            if let Some(path) = state {
+                profile.state = std::path::absolute(path)?;
+                separate(&profile.project, &profile.state)?;
+            }
+            if !roots.is_empty() {
+                profile.roots = roots.iter().map(|s| s.to_string()).collect();
+                profile.roots.sort();
+                profile.roots.dedup();
+            }
+            if let Some(path) = rules {
+                profile.rules = Some(std::path::absolute(path)?);
+            }
+            profile.check_selection()?;
+            // A plain local recheck must work even when storage is offline.
+            if target.is_some() || id.is_some() || profile.state != previous {
+                let old = profile.remote.take();
+                if let Some(path) = target.or_else(|| old.as_ref().map(|r| r.target.as_path())) {
+                    let name = old.as_ref().map_or("origin", |r| r.name.as_str());
+                    profile.set_remote(name, path, false)?;
+                }
+            }
+            if profile.state != previous {
+                make_dir(&profile.state)?;
+                if fs::read_dir(&profile.state)?.next().is_some() {
+                    return fail("STATE_NOT_EMPTY");
+                }
+            } else if let Some(j) = &mut journal
+                && j.verified() > 0
+            {
+                j.recheck = Some(j.verified());
+                j.applied = 0;
+                j.record(&previous.join("journal.json"))?;
+            }
+            if id.is_some()
+                || state.is_some()
+                || rules.is_some()
+                || !roots.is_empty()
+                || target.is_some()
+            {
+                profile.persist(true)?;
+            }
+            return Ok(profile);
+        }
+        if file.try_exists()? || approval::active(&project)? {
+            return fail("ALREADY_CONFIGURED");
+        }
+        let parent = file.parent().ok_or(Error::UnsafePath)?;
+        separate(&project, parent)?;
+        let id = id
+            .or_else(|| project.file_name()?.to_str())
+            .ok_or(Error::Sync("INVALID_ID"))?
+            .to_owned();
+        validate_id(&id)?;
+        let state = match state {
+            Some(path) => std::path::absolute(path)?,
+            None => parent.join("state"),
+        };
+        separate(&project, &state)?;
+        let mut profile = Self {
+            schema: 1,
+            id,
+            project,
+            state,
+            file,
+            roots: roots.iter().map(|s| s.to_string()).collect(),
+            rules: rules.map(std::path::absolute).transpose()?,
+            remote: None,
+            format: "short".into(),
+            require_uac: mode == InitMode::Protected,
+            policy_hash: None,
+        };
+        profile.roots.sort();
+        profile.roots.dedup();
+        profile.check_selection()?;
+        if let Some(path) = target {
+            profile.set_remote("origin", path, false)?;
+        }
+        if profile.require_uac {
+            approval::protect(&profile, "init --require-uac")?;
+            profile.file = approval::path(&profile.project)?;
+            profile.policy_hash = Some(digest(&read(&profile.file)?));
+            make_dir(&profile.state)?;
+            return Ok(profile);
+        }
+        make_dir(profile.file.parent().ok_or(Error::UnsafePath)?)?;
+        make_dir(&profile.state)?;
+        profile.persist(false)?;
+        Ok(profile)
+    }
+
+    pub fn load() -> Result<Self> {
+        let (project, file) = discover(None, false)?;
+        Self::read_profile(project, file)
+    }
+
+    pub(super) fn protected_client(client: &Client<'_>) -> Result<Option<Self>> {
+        if !approval::active(client.project)? {
+            return Ok(None);
+        }
+        let project = selection::project_directory(client.project)?;
+        let profile = Self::read_profile(project, approval::path(client.project)?)?;
+        let bound = profile.client(None)?;
+        if bound.id != client.id
+            || bound.state != client.state
+            || bound.target != client.target
+            || bound.rules != client.rules
+            || bound.roots != client.roots
+        {
+            return fail("PROTECTED_BINDING_REQUIRED");
+        }
+        Ok(Some(profile))
+    }
+
+    fn read_profile(project: PathBuf, file: PathBuf) -> Result<Self> {
+        let protected = approval::active(&project)?;
+        let file = if protected {
+            approval::path(&project)?
+        } else {
+            file
+        };
+        if !file.try_exists()? {
+            return fail("NOT_CONFIGURED");
+        }
+        selection::project_directory(file.parent().ok_or(Error::UnsafePath)?)?;
+        let bytes = read(&file)?;
+        let mut profile: Self =
+            serde_json::from_slice(&bytes).map_err(|_| Error::Sync("INVALID_CONFIG"))?;
+        if profile.require_uac != protected {
+            return fail("UNTRUSTED_POLICY");
+        }
+        if protected {
+            profile.policy_hash = Some(digest(&bytes));
+        }
+        if profile.schema != 1
+            || !profile.project.is_absolute()
+            || !profile.state.is_absolute()
+            || !matches!(profile.format.as_str(), "short" | "json")
+            || profile.rules.as_ref().is_some_and(|p| !p.is_absolute())
+            || profile
+                .remote
+                .as_ref()
+                .is_some_and(|r| !r.target.is_absolute())
+            || profile.project.canonicalize()? != project.canonicalize()?
+        {
+            return fail("INVALID_CONFIG");
+        }
+        validate_id(&profile.id)?;
+        profile.file = file;
+        Ok(profile)
+    }
+
+    pub fn location(&self) -> &Path {
+        &self.file
+    }
+
+    fn persist(&self, replace: bool) -> Result<()> {
+        if self.require_uac {
+            return approval::protect(self, "update protected profile");
+        }
+        if approval::active(&self.project)? {
+            return fail("POLICY_CHANGED");
+        }
+        let data = serde_json::to_vec_pretty(self).map_err(|_| Error::Sync("INVALID_CONFIG"))?;
+        if !save(&self.file, &data, replace)? {
+            return fail("ALREADY_CONFIGURED");
+        }
+        Ok(())
+    }
+
+    fn check_selection(&self) -> Result<()> {
+        let roots = self.roots.iter().map(String::as_str).collect::<Vec<_>>();
+        status_with_rules(&self.project, &roots, self.rules.as_deref())?;
+        let journal = self.state.join("journal.json");
+        if journal.try_exists()? {
+            selection::project_directory(&self.state)?;
+            let previous: Journal =
+                serde_json::from_slice(&read(&journal)?).map_err(|_| super::INVALID)?;
+            if self.id != previous.project
+                || self.client_for(&self.state).scope()? != previous.scope
+            {
+                return fail("SCOPE_CHANGED");
+            }
+        }
+        Ok(())
+    }
+
+    fn client_for<'a>(&'a self, target: &'a Path) -> Client<'a> {
+        Client {
+            id: &self.id,
+            project: &self.project,
+            state: &self.state,
+            target,
+            roots: self.roots.iter().map(String::as_str).collect(),
+            rules: self.rules.as_deref(),
+        }
+    }
+
+    pub fn client(&self, name: Option<&str>) -> Result<Client<'_>> {
+        let remote = self.remote.as_ref().ok_or(Error::Sync("NO_REMOTE"))?;
+        if name.is_some_and(|name| name != remote.name) {
+            return fail("UNKNOWN_REMOTE");
+        }
+        Ok(self.client_for(&remote.target))
+    }
+
+    pub fn edit_roots(&mut self, dirs: &[&str], add: bool) -> Result<()> {
+        for dir in dirs {
+            let path = selection::project_directory(Path::new(dir))?;
+            let relative = path
+                .strip_prefix(&self.project)
+                .map_err(|_| Error::UnsafePath)?;
+            let name = relative
+                .to_str()
+                .ok_or(Error::UnsafePath)?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            if name.is_empty() {
+                return Err(Error::UnsafePath);
+            }
+            if add {
+                self.roots.push(name);
+            } else if self.roots.contains(&name) {
+                self.roots.retain(|r| r != &name);
+            } else {
+                return fail("UNKNOWN_ROOT");
+            }
+        }
+        self.roots.sort();
+        self.roots.dedup();
+        self.check_selection()?;
+        self.persist(true)
+    }
+
+    fn prepare_remote(&mut self, name: &str, path: &Path) -> Result<()> {
+        if self.remote.is_some() {
+            return fail("REMOTE_EXISTS");
+        }
+        if name.is_empty()
+            || name.starts_with('-')
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        {
+            return fail("INVALID_REMOTE");
+        }
+        let target = target_path(path, &self.id)?;
+        separate(&self.project, &target)?;
+        separate(&self.state, &target)?;
+        separate(self.file.parent().ok_or(Error::UnsafePath)?, &target)?;
+        self.remote = Some(Remote {
+            name: name.into(),
+            target,
+        });
+        Ok(())
+    }
+
+    fn set_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
+        self.prepare_remote(name, path)?;
+        let store = Store {
+            path: self.client(None)?.target,
+            id: &self.id,
+        };
+        if create {
+            store.init()?;
+        }
+        store.check()
+    }
+
+    pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
+        if create && self.require_uac {
+            // Validate and approve the binding before touching shared storage.
+            let target = target_path(path, &self.id)?;
+            selection::directory(&target)?;
+            if fs::read_dir(&target)?.next().is_some() {
+                return fail("TARGET_NOT_EMPTY");
+            }
+            self.prepare_remote(name, path)?;
+            self.persist(true)?;
+            return super::init(&target, &self.id);
+        }
+        self.set_remote(name, path, create)?;
+        self.persist(true)
+    }
+
+    pub fn remove_remote(&mut self, name: &str) -> Result<()> {
+        self.client(Some(name))?;
+        self.remote = None;
+        self.persist(true)
+    }
+
+    pub fn test_remote(&self, name: &str) -> Result<()> {
+        let client = self.client(Some(name))?;
+        Store {
+            path: client.target,
+            id: client.id,
+        }
+        .check()
+    }
+
+    pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        match key {
+            "require_UAC" => {
+                let enabled = value
+                    .parse::<bool>()
+                    .map_err(|_| Error::Sync("INVALID_SETTING"))?;
+                if enabled == self.require_uac {
+                    return Ok(());
+                }
+                if enabled {
+                    self.require_uac = true;
+                    return approval::protect(self, "enable require_UAC");
+                }
+                let local = binding(&home()?, &self.project)?;
+                separate(&self.project, local.parent().ok_or(Error::UnsafePath)?)?;
+                if let Some(remote) = &self.remote {
+                    separate(&remote.target, local.parent().ok_or(Error::UnsafePath)?)?;
+                }
+                approval::disable(self)?;
+                self.file = local;
+                self.require_uac = false;
+                self.policy_hash = None;
+                make_dir(self.file.parent().ok_or(Error::UnsafePath)?)?;
+            }
+            "format" if matches!(value, "short" | "json") => self.format = value.into(),
+            "rules" => {
+                self.rules = Some(std::path::absolute(value)?);
+                self.check_selection()?;
+            }
+            _ => return fail("INVALID_SETTING"),
+        }
+        self.persist(true)
+    }
+}
