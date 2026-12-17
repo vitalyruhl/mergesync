@@ -93,6 +93,20 @@ Exit code `0` means a successful preview, help or version query. Code `1` indica
 
 ## Development
 
+### Branch workflow
+
+Reserve `main` for releases, including during early development. Use `dev-v0.1.x` as the long-lived integration branch. Small changes can go directly there.
+
+For a larger task, create one short-lived branch from the latest `dev-v0.1.x`. Finish and test it, merge it back into `dev-v0.1.x`, then verify integration and the applicable checks. Delete the merged task branch locally and on the remote if present. Only then start the next task branch from the updated `dev-v0.1.x`. Never stack or run task branches in parallel.
+
+### Development versions
+
+Until the first 1.0.0 release candidate, assign the next unused patch version to every testable branch and every subsequent code change, including fixes on the same branch. Update the package version in `Cargo.toml` and the matching entry in `Cargo.lock` together. Rebuilding unchanged code or editing documentation alone keeps the version. Reserve `0.1.0` for the first working CLI and MCP release on a trusted SMB share. After RC1, group changes into patch or minor releases.
+
+Check `mergesync --version` on every test machine. Once the MCP server is available, compare its reported version with the CLI on each machine. Resolve any mismatch before running a shared test.
+
+### Tests
+
 The integration tests use temporary synthetic directories and require Git on PATH. The test filesystem must allow hard links and directory junctions on Windows or symbolic links on Unix.
 
 ```sh
