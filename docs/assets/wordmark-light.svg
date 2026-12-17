@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 156" width="768" height="156" role="img" aria-label="MergeSync">
+  <path fill="#073CF1" fill-rule="evenodd" transform="translate(12 14) scale(0.33333333)" d="M 354 28 L 288 94 H 148 L 82 160 L 180 258 H 88 L 28 198 C 6 176 6 144 28 122 L 102 48 C 115 35 132 28 150 28 Z"/>
+  <path fill="#006D61" fill-rule="evenodd" transform="translate(12 14) scale(0.33333333)" d="M 30 356 L 96 290 H 236 L 302 224 L 204 126 H 296 L 356 186 C 378 208 378 240 356 262 L 282 336 C 269 349 252 356 234 356 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(160 35) scale(1)" d="M 0 76 V 0 H 20 L 44 42 L 68 0 H 88 V 76 H 70 V 28 L 50 63 H 38 L 18 28 V 76 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(256 35) scale(1)" d="M 17 53 C 19 67 37 67 44 59 L 56 67 C 51 74 42 78 30 78 C 12 78 0 66 0 47 C 0 29 13 17 30 17 C 49 17 60 31 59 53 Z M 17 41 H 42 C 40 27 19 27 17 41 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(323 35) scale(1)" d="M 0 76 V 19 H 17 V 29 Q 22 17 38 18 V 35 C 24 34 18 40 18 52 V 76 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(365 35) scale(1)" d="M 44 19 H 61 V 70 C 61 90 47 99 29 99 Q 12 99 2 91 L 9 78 Q 16 84 29 84 C 39 84 44 79 44 70 V 67 C 32 82 0 75 0 46 C 0 16 31 10 44 25 Z M 17 46 C 17 65 44 65 44 46 C 44 27 17 27 17 46 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(433 35) scale(1)" d="M 17 53 C 19 67 37 67 44 59 L 56 67 C 51 74 42 78 30 78 C 12 78 0 66 0 47 C 0 29 13 17 30 17 C 49 17 60 31 59 53 Z M 17 41 H 42 C 40 27 19 27 17 41 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(497 35) scale(1)" d="M 0 65 L 11 52 C 19 59 26 63 36 63 C 48 63 53 53 40 49 L 25 45 C 11 41 4 35 4 22 C 4 7 17 -2 34 -2 Q 51 -2 63 9 L 53 22 Q 44 14 33 14 C 20 14 18 24 29 27 L 44 31 C 60 35 66 43 66 55 C 66 71 52 78 35 78 Q 15 78 0 65 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(563 35) scale(1)" d="M 0 19 H 19 L 33 56 L 46 19 H 65 L 41 80 Q 34 99 18 99 Q 9 99 3 95 L 9 82 Q 21 88 24 76 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(633 35) scale(1)" d="M 0 76 V 19 H 17 V 26 C 28 11 57 13 57 39 V 76 H 39 V 44 C 39 28 18 29 18 45 V 76 Z"/>
+  <path fill="#081637" fill-rule="evenodd" transform="translate(697 35) scale(1)" d="M 57 30 L 44 39 C 36 27 17 31 17 48 C 17 64 36 69 44 56 L 57 65 C 43 87 0 81 0 48 C 0 14 42 7 57 30 Z"/>
+</svg>

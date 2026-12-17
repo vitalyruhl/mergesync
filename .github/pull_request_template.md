@@ -17,9 +17,9 @@
 
 ## Checklist
 
-- [ ] This PR targets `dev-v0.1.x` and covers one focused change.
+- [ ] I selected `main` as the initial base branch and kept this PR focused on one change.
 - [ ] I updated the relevant guides, examples and version history where needed.
 - [ ] I kept `Cargo.toml` and `Cargo.lock` in sync for any required version bump.
 - [ ] I removed private paths, credentials and real project data from examples and test output.
 
-<!-- A maintainer must approve the final revision and all applicable checks must pass before merge. -->
+<!-- A maintainer may change the base branch before review. The final revision needs maintainer approval and passing checks before integration. -->
