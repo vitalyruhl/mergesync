@@ -21,7 +21,7 @@ fn checked(metadata: Metadata) -> Result<Metadata, Error> {
     Ok(metadata)
 }
 
-fn directory(path: &Path) -> Result<(), Error> {
+pub(crate) fn directory(path: &Path) -> Result<(), Error> {
     if !checked(fs::symlink_metadata(path)?)?.is_dir() {
         return Err(Error::UnsafePath);
     }
@@ -30,7 +30,7 @@ fn directory(path: &Path) -> Result<(), Error> {
 
 // Inspect the opened handle as well as the directory entry. A hard link
 // could otherwise expose bytes from outside the approved tree.
-fn open_single_file(path: &Path) -> Result<File, Error> {
+pub(crate) fn open_single_file(path: &Path) -> Result<File, Error> {
     let mut options = File::options();
     options.read(true);
     #[cfg(windows)]
@@ -85,7 +85,7 @@ pub(super) fn project_directory(path: &Path) -> Result<PathBuf, Error> {
     Ok(absolute)
 }
 
-fn validate_name(name: &str) -> Result<(), Error> {
+pub(crate) fn validate_name(name: &str) -> Result<(), Error> {
     let lower = name.to_lowercase();
     let stem = lower.split('.').next().unwrap().trim_end();
     let device = stem

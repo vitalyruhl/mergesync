@@ -1,0 +1,346 @@
+//! The numbered manifest is the commit point. A writer can only claim a
+//! previously unused slot, even if it lost its connection or read a stale tip.
+use super::{
+    Error, INVALID, MODE, Result, digest, fail,
+    repository::{Repository, valid_oid},
+};
+use crate::selection::{directory, open_single_file};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+};
+
+const MARKER: &str = "mergesync.json";
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    schema: u32,
+    mode: String,
+    project: String,
+}
+
+impl Marker {
+    fn new(id: &str) -> Self {
+        Self {
+            schema: 1,
+            mode: MODE.into(),
+            project: id.into(),
+        }
+    }
+}
+
+pub(super) fn read(path: &Path) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_single_file(path)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(super) fn encode<T: Serialize>(obj: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(obj).map_err(|_| INVALID)
+}
+
+pub(super) fn save(path: &Path, bytes: &[u8], replace: bool) -> Result<bool> {
+    let mut file = tempfile::Builder::new()
+        .prefix(".upload-")
+        .suffix(".tmp")
+        .tempfile_in(path.parent().ok_or(INVALID)?)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    let result = if replace {
+        file.persist(path)
+    } else {
+        file.persist_noclobber(path)
+    };
+    match result {
+        Err(err) if !replace && err.error.kind() == io::ErrorKind::AlreadyExists => {
+            return Ok(false);
+        }
+        // A racing SMB rename can report ACCESS_DENIED instead of FILE_EXISTS.
+        // Recognize a lost claim only if the destination can actually be opened.
+        // The caller must verify the winning bundle or reload the manifest chain.
+        Err(err)
+            if !replace
+                && err.error.kind() == io::ErrorKind::PermissionDenied
+                && open_single_file(path).is_ok() =>
+        {
+            return Ok(false);
+        }
+        Err(err) => return Err(err.error.into()),
+        Ok(_) => {}
+    }
+    if read(path)? != bytes {
+        return fail("READBACK_FAILED");
+    }
+    Ok(true)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Revision {
+    pub schema: u32,
+    pub project: String,
+    pub scope: String,
+    pub mode: String,
+    pub revision: usize,
+    pub previous: Option<String>,
+    pub commit: String,
+    pub source: String,
+    pub bundle_sha256: String,
+    pub events: Vec<super::push::Event>,
+}
+
+pub(super) struct Store<'a> {
+    pub path: &'a Path,
+    pub id: &'a str,
+}
+
+// A restart claims the next numbered slot just like a regular writer.
+// The physical slot never rewinds. Logical revision numbers start at 1 again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Generation {
+    pub slot: usize,
+    pub id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reset {
+    reset_schema: u32,
+    project: String,
+    scope: String,
+    slot: usize,
+    previous_receipt: String,
+    nonce: String,
+}
+
+impl Generation {
+    pub fn token(&self, history: &[Revision]) -> Result<String> {
+        Ok(digest(&encode(&(self, history))?)[..24].to_owned())
+    }
+
+    pub fn require(&self, expected: &Self, history: &[Revision]) -> Result<()> {
+        if self == expected {
+            return Ok(());
+        }
+        if self.slot <= expected.slot {
+            return fail("DIVERGED_HISTORY");
+        }
+        Err(Error::Reinitialized {
+            token: self.token(history)?,
+            revision: history.len(),
+        })
+    }
+
+    fn bundle_name(&self, hash: &str) -> String {
+        if self.slot == 0 {
+            format!("{hash}.bundle")
+        } else {
+            format!("g{}-{hash}.bundle", self.slot)
+        }
+    }
+}
+
+impl Store<'_> {
+    pub fn init(&self) -> Result<()> {
+        directory(self.path)?;
+        if fs::read_dir(self.path)?.next().is_some() {
+            return fail("TARGET_NOT_EMPTY");
+        }
+        if !save(
+            &self.path.join(MARKER),
+            &encode(&Marker::new(self.id))?,
+            false,
+        )? {
+            return fail("TARGET_EXISTS");
+        }
+        Ok(())
+    }
+
+    pub fn check(&self) -> Result<()> {
+        directory(self.path)?;
+        let marker: Marker =
+            serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
+        if marker != Marker::new(self.id) {
+            return fail("WRONG_TARGET");
+        }
+        Ok(())
+    }
+
+    fn bundle(&self, generation: &Generation, item: &Revision) -> Result<Vec<u8>> {
+        let bytes = read(&self.path.join(generation.bundle_name(&item.bundle_sha256)))?;
+        if digest(&bytes) != item.bundle_sha256 {
+            return Err(INVALID);
+        }
+        Ok(bytes)
+    }
+
+    pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
+        self.check()?;
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(self.path)? {
+            let item = entry?;
+            let name = item.file_name();
+            let name = name.to_str().ok_or(INVALID)?;
+            if name == MARKER
+                || name.ends_with(".bundle")
+                || (name.starts_with(".upload-") && name.ends_with(".tmp"))
+            {
+                continue;
+            }
+            if !name.ends_with(".json") {
+                return Err(INVALID);
+            }
+            paths.push(item.path());
+        }
+        paths.sort();
+        let mut generation = Generation::default();
+        let mut current = Vec::new();
+        for path in paths.iter().rev() {
+            let bytes = read(path)?;
+            if let Ok(reset) = serde_json::from_slice::<Reset>(&bytes) {
+                if reset.reset_schema != 1
+                    || reset.project != self.id
+                    || reset.slot == 0
+                    || *path != self.path.join(format!("{:016}.json", reset.slot))
+                {
+                    return Err(INVALID);
+                }
+                if reset.scope != scope {
+                    return fail("SCOPE_CHANGED");
+                }
+                generation = Generation {
+                    slot: reset.slot,
+                    id: digest(&bytes),
+                };
+                break;
+            }
+            current.push((
+                path,
+                serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
+            ));
+        }
+        let mut history: Vec<Revision> = Vec::new();
+        for (index, (path, item)) in current.into_iter().rev().enumerate() {
+            let slot = generation.slot.checked_add(index + 1).ok_or(INVALID)?;
+            if item.schema != 1
+                || item.project != self.id
+                || item.mode != MODE
+                || item.revision != index + 1
+                || *path != self.path.join(format!("{slot:016}.json"))
+                || !valid_oid(&item.commit)
+                || !valid_oid(&item.source)
+                || item.previous.as_ref() != history.last().map(|r| &r.commit)
+                || item.bundle_sha256.len() != 64
+                || !item.bundle_sha256.bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                return Err(INVALID);
+            }
+            if item.scope != scope {
+                return fail("SCOPE_CHANGED");
+            }
+            history.push(item);
+        }
+        Ok((generation, history))
+    }
+
+    pub fn history(&self, scope: &str, expected: &Generation) -> Result<Vec<Revision>> {
+        let (generation, history) = self.timeline(scope)?;
+        generation.require(expected, &history)?;
+        Ok(history)
+    }
+
+    pub fn restart(
+        &self,
+        scope: &str,
+        old: &Generation,
+        history: &[Revision],
+    ) -> Result<Generation> {
+        self.verify(old, history)?;
+        let slot = old.slot.checked_add(history.len() + 1).ok_or(INVALID)?;
+        let bytes = encode(&Reset {
+            reset_schema: 1,
+            project: self.id.into(),
+            scope: scope.into(),
+            slot,
+            previous_receipt: super::receipt(history)?,
+            nonce: format!("{:?}", std::time::SystemTime::now()),
+        })?;
+        if !save(&self.path.join(format!("{slot:016}.json")), &bytes, false)? {
+            return fail("TARGET_CHANGED");
+        }
+        // The reset is committed. Never remove by wildcard or follow paths
+        // supplied by the share. Only retire verified members of this timeline.
+        let cleanup = || -> Result<()> {
+            let mut hashes = std::collections::BTreeSet::new();
+            for item in history {
+                let path = self
+                    .path
+                    .join(format!("{:016}.json", old.slot + item.revision));
+                let found: Revision = serde_json::from_slice(&read(&path)?).map_err(|_| INVALID)?;
+                if encode(&found)? != encode(item)? {
+                    return Err(INVALID);
+                }
+                fs::remove_file(path)?;
+                if hashes.insert(&item.bundle_sha256) {
+                    self.bundle(old, item)?;
+                    fs::remove_file(self.path.join(old.bundle_name(&item.bundle_sha256)))?;
+                }
+            }
+            Ok(())
+        };
+        cleanup().map_err(|_| Error::Sync("RESET_COMMITTED_CLEANUP_INCOMPLETE"))?;
+        Ok(Generation {
+            slot,
+            id: digest(&bytes),
+        })
+    }
+
+    pub fn download(
+        &self,
+        generation: &Generation,
+        repo: &Repository,
+        history: &[Revision],
+        start: usize,
+    ) -> Result<()> {
+        for (index, item) in history.iter().enumerate() {
+            let bytes = self.bundle(generation, item)?;
+            if index >= start {
+                repo.import(&bytes, &item.commit, item.previous.as_deref(), &item.source)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn verify(&self, generation: &Generation, history: &[Revision]) -> Result<()> {
+        for item in history {
+            self.bundle(generation, item)?;
+        }
+        Ok(())
+    }
+
+    pub fn publish(
+        &self,
+        generation: &Generation,
+        repo: &Repository,
+        item: &mut Revision,
+    ) -> Result<bool> {
+        self.check()?;
+        let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
+        item.bundle_sha256 = digest(&bytes);
+        let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
+        if !save(&path, &bytes, false)? && self.bundle(generation, item)? != bytes {
+            return Err(INVALID);
+        }
+        self.check()?;
+        let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
+        let path = self.path.join(format!("{slot:016}.json"));
+        if !save(&path, &encode(item)?, false)? {
+            return Ok(false);
+        }
+        self.bundle(generation, item)?;
+        Ok(true)
+    }
+}
