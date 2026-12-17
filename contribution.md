@@ -21,11 +21,11 @@ For a behavior-preserving refactor, establish coverage before changing the imple
 
 ## Branches and integration
 
-Reserve `main` for approved releases. Target `dev-v0.1.x` for development pull requests. Coordinate with the maintainer to keep one active task branch at a time. Start from the current integration branch. Avoid stacked or parallel task branches.
+Open your pull request against `main` and keep it focused on one change. If you contribute from a fork, select this repository’s `main` as the base branch and your fork’s topic branch as the source.
 
-**Review precedes integration.** A maintainer reviews the current diff, tests, compatibility and documentation. Resolve feedback, obtain approval for the final revision and complete the applicable checks before merging. Recheck material changes after review. Direct contributions to `main` are outside the development workflow.
+We reserve `main` for approved releases. A maintainer may change the base branch to the appropriate development branch before review. If the base changes, check the updated diff and rerun the applicable tests against the new base.
 
-After merging, verify the integrated revision and applicable CI. Confirm the exact task branch tips are integrated before deleting local and remote task branches. Preserve `main` and `dev-v0.1.x`. Start the next task from the updated integration branch.
+**Review precedes integration.** A maintainer reviews the changes, test results, compatibility and documentation. Resolve review comments and make sure all applicable checks pass. The maintainer must approve the final revision before integration. Accepted contributions ship in a future release.
 
 ## Development versions
 

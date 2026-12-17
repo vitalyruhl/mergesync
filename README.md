@@ -84,7 +84,9 @@ Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for the curren
 
 Open an issue before starting a feature, a substantial refactor, a breaking change or work affecting permissions, storage or deletion. Small documentation fixes, test improvements and focused bug fixes with a reproduction can go straight to a pull request.
 
-Target `dev-v0.1.x`. For behavior changes and bug fixes, write a failing test first and include both the failing and passing results. A maintainer must approve the final revision and all applicable checks must pass before merge.
+Open pull requests against `main`. A maintainer may change the target to the appropriate development branch before review. Accepted contributions ship in a future release.
+
+For behavior changes and bug fixes, write a failing test first and include both the failing and passing results. A maintainer must review and approve the final revision. All applicable checks must pass before integration.
 
 [Contribution guide](contribution.md) · [Pull request checklist](.github/CONTRIBUTING.md)
 
