@@ -23,6 +23,8 @@ Build the [optional MCP server](mcp.md) with `cargo build --release --locked --f
 
 [MergeSync CI](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. Both Ubuntu 24.04 and Windows Server 2025 check formatting, run Clippy, test the default and optional CLI features, run the storage tests and build release binaries. Each runner uses a local temporary directory. Two-host SMB, network interruption and interactive approval tests remain separate.
 
+The Ubuntu job also tests [APT release checks and disposable signatures](../packaging/debian/README.md#archive-signing). The separate manual archive workflow requires a protected release tag and owner approval. Routine CI uses no signing secrets.
+
 ## Verification
 
 Run the checks below with the Rust formatting and Clippy components installed. During development, start with the focused test for the behavior you are changing.
