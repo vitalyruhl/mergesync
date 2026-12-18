@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.11 (unreleased)
+
+Automated [storage tests](tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
+
 ## v0.1.10 (unreleased)
 
 The CLI can [recover from lost storage](docs/workflows/insecure.md#recover-from-lost-storage) using reviewed local files. The new archive starts at revision 1. All peers need fresh state and a client that supports the new lineage marker.
