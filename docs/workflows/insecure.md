@@ -78,6 +78,21 @@ Both files should now exist on A. Expect `UP_TO_DATE`, revision 2 and zero pendi
 
 Choose each directory once with `mergesync add`. A new matching file in a nested directory appears automatically. When a regular pull reports `LOCAL_CHANGES`, review `mergesync diff` and use `mergesync sync` to reconcile independent edits. [Understand the effects on Git-tracked files](../settings.md#local-profile) before propagating deletions.
 
+## Migrate an accessible archive
+
+From 0.1.9, stop all writers on all clients, finish pending work and sync the migrating client to the tip. Use an existing empty directory on separate trusted storage. Keep both paths mounted and stable.
+
+```sh
+mergesync remote migrate origin "NEW_PATH" --dry-run --json
+mergesync remote migrate origin "NEW_PATH" --expect TOKEN
+```
+
+Replace `TOKEN` with the preview's `expect` value after checking the project, paths, scope, revision and digest. MergeSync copies committed manifests, bundles and reset records. A shared restart may already have deleted entire generations. Migration cannot recover deleted data. It rejects incomplete retained chains and unsupported protection modes. It imports the bundles into empty repositories and compares the restored tip with the selected paths and bytes before changing the local binding.
+
+On interruption, leave both locations and the local state intact. Repeat the exact confirmation to resume. A matching `migrate.pending` and saved review are required for an incomplete copy. If evidence changes, preserve both sides for reconciliation. Never use an older client to bypass this lock. Protected profiles can prompt before copying and again for the profile update.
+
+Keep the original read-only by operational policy until each peer completes [remote switch](#switch-to-a-copied-archive). The CLI does not change share permissions. If both copies advance, reconcile them before attempting rollback.
+
 ## Switch to a copied archive
 
 Available in development builds from 0.1.8. Pause writers on both archives. Keep the original accessible for verification and retries. The destination must already contain a verified copy of the active history on a separate writable path. It may have newer revisions that extend the entire original history. Use trusted storage. Checksums cannot authenticate unsigned data.

@@ -73,7 +73,7 @@ fn directory_id(path: &Path, write: bool) -> Result<(u64, u64)> {
     Ok((m.dev(), m.ino()))
 }
 
-fn archive_id(path: &Path, write: bool) -> Result<(u64, u64)> {
+pub(super) fn archive_id(path: &Path, write: bool) -> Result<(u64, u64)> {
     // Unlike local project roots, storage can be a UNC share.
     for dir in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         if let Some(name) = dir.file_name() {
@@ -89,14 +89,18 @@ fn archive_id(path: &Path, write: bool) -> Result<(u64, u64)> {
 }
 
 impl Profile {
-    fn with_target(&self, name: &str, path: &Path) -> Result<Self> {
+    pub(super) fn with_target(&self, name: &str, path: &Path) -> Result<Self> {
         let mut next = self.clone();
         next.remote = None;
         next.prepare_remote(name, path)?;
         Ok(next)
     }
 
-    fn review_switch(&self, name: &str, destination: &Path) -> Result<Record> {
+    pub(super) fn archive_pair(
+        &self,
+        name: &str,
+        destination: &Path,
+    ) -> Result<((u64, u64), (u64, u64))> {
         let client = self.client(Some(name))?;
         self.with_target(name, destination)?;
         separate(client.target, destination)?;
@@ -114,6 +118,11 @@ impl Profile {
         ] {
             separate(&dir.canonicalize()?, &resolved)?;
         }
+        Ok((source_id, destination_id))
+    }
+
+    pub(super) fn clean_journal(&self) -> Result<Journal> {
+        let client = self.client(None)?;
         let journal = client
             .local_journal()?
             .ok_or(Error::Sync("ESTABLISHED_CLIENT_REQUIRED"))?;
@@ -132,6 +141,13 @@ impl Profile {
         {
             return fail("LOCAL_CHANGES");
         }
+        Ok(journal)
+    }
+
+    fn review_switch(&self, name: &str, destination: &Path) -> Result<Record> {
+        let client = self.client(Some(name))?;
+        let (source_id, destination_id) = self.archive_pair(name, destination)?;
+        let journal = self.clean_journal()?;
         let inspect = |path: &Path| {
             let store = Store { path, id: &self.id };
             let (generation, history) = store.timeline(&journal.scope)?;
@@ -197,15 +213,9 @@ impl Profile {
         let destination = target_path(path, &self.id)?;
         let state = selection::project_directory(&self.state)?;
         let pending = state.join("switch.pending");
-        // Established clients already have this lock. Do not create anything
-        // for a preview or a refused request.
-        if !marker(&state, "journal.json")? {
-            return fail("ESTABLISHED_CLIENT_REQUIRED");
-        }
-        let lock = selection::open_single_file(&state.join("client.lock"))?;
-        lock.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
-        if Self::load()? != *self {
-            return fail("PROFILE_CHANGED");
+        let _lock = self.cutover_lock()?;
+        if !marker(&state, "switch.pending")? {
+            check_cutover(&state)?;
         }
         let Some(token) = expect else {
             check_cutover(&state)?;
