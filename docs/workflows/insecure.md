@@ -78,6 +78,24 @@ Both files should now exist on A. Expect `UP_TO_DATE`, revision 2 and zero pendi
 
 Choose each directory once with `mergesync add`. A new matching file in a nested directory appears automatically. When a regular pull reports `LOCAL_CHANGES`, review `mergesync diff` and use `mergesync sync` to reconcile independent edits. [Understand the effects on Git-tracked files](../settings.md#local-profile) before propagating deletions.
 
+## Recover from lost storage
+
+Use 0.1.10 or later on every device. Stop all writers. Keep an independent backup of each client's working files, settings and entire state. If the original is available, [migrate it](#migrate-an-accessible-archive) to preserve history. Otherwise choose a separate empty directory and an established client with a complete local selection.
+
+```powershell
+mergesync remote reseed origin "NEW_PATH" --dry-run --json
+```
+
+Check the saved source path, destination, applied revision, pending count, changes, file list and hashes against other devices and backups. Every root must contain selected files. The CLI cannot detect all missing files or prove which copy is current. Stop if uncertain. **Only the reviewed live files survive in the new archive.** Remote-only work and earlier revisions are lost there. Pending edits remain in the old state and are never replayed. Keep the token private.
+
+```powershell
+mergesync remote reseed origin "NEW_PATH" --dangerous-reseed --expect TOKEN
+```
+
+Replace `TOKEN` with the preview's `expect` value. The CLI leaves the old target offline, saves the old binding and journal, and stages an independent snapshot in a new state directory under the old one. Keep the whole directory tree. It verifies a fresh restore of revision 1 and rechecks the selection before replacing the profile. A protected profile can require approval twice. If interrupted, preserve both states and retry only the same command with the same evidence. The retired state keeps `reseed.pending` to block transfers. Never remove this guard to bypass an error.
+
+Quarantine any returning archive. Save peer edits separately. For each peer start a fresh checkout with empty selected roots and fresh state, configure the same project and scope against the new target and run `mergesync pull` through the CLI. Review saved changes manually. A switch, shared restart or force option cannot join histories across the new schema 2 lineage. Restart the MCP server after cutover.
+
 ## Migrate an accessible archive
 
 From 0.1.9, stop all writers on all clients, finish pending work and sync the migrating client to the tip. Use an existing empty directory on separate trusted storage. Keep both paths mounted and stable.

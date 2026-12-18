@@ -13,6 +13,8 @@ mod deletion;
 mod mcp;
 #[path = "project_config/migrate.rs"]
 mod migrate;
+#[path = "project_config/reseed.rs"]
+mod reseed;
 #[path = "project_config/switch.rs"]
 mod switch;
 

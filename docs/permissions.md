@@ -20,6 +20,8 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `remote switch --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
 | `remote migrate --dry-run` | Allowed | Blocked | Allowed | Blocked |
 | `remote migrate --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
+| `remote reseed --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `remote reseed --dangerous-reseed --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
 | `config set` for ordinary settings | Allowed | Allowed | Approval | Blocked |
 | `restore` into a fresh client | Allowed | Allowed | Approval | Blocked |
 | `resolve --reviewed` | Allowed | Blocked | Approval | Blocked |
