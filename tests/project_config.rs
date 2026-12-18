@@ -11,6 +11,8 @@ mod deletion;
 #[cfg(feature = "mcp")]
 #[path = "project_config/mcp.rs"]
 mod mcp;
+#[path = "project_config/migrate.rs"]
+mod migrate;
 #[path = "project_config/switch.rs"]
 mod switch;
 

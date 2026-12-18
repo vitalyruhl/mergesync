@@ -16,6 +16,7 @@ Project setup:
   mergesync add DIR... | remove DIR... | list
   mergesync remote add NAME PATH [--init] | remote list | remote test NAME | remote remove NAME
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
+  mergesync remote migrate NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
   mergesync config set require_UAC true|false    requires the installed approval helper
 
@@ -205,6 +206,12 @@ fn project_command(
                 }
             }
         }
+        ("remote", ["migrate", name, path]) => {
+            let report = profile
+                .migrate_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&report, as_json);
+        }
         ("remote", ["switch", name, path]) => {
             let report = profile
                 .switch_remote(name, Path::new(path), args.expect)
@@ -313,8 +320,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Err(USAGE);
     }
     if cmd == "remote" {
-        let switch = matches!(a.words.as_slice(), ["switch", _, _]);
-        if switch != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
+        let cutover = matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
+        if cutover != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
             return Err(USAGE);
         }
     } else if cmd != "init"
@@ -506,6 +513,9 @@ fn main() -> ExitCode {
                 }
                 "SWITCH_PENDING" => eprintln!(
                     "Repeat the original remote switch with its reviewed path and --expect token to finish recovery."
+                ),
+                "MIGRATION_PENDING" => eprintln!(
+                    "Keep writers paused and resume the original remote migrate command with its --expect token."
                 ),
                 "SYNC_BEFORE_RESET" => eprintln!(
                     "Finish synchronization and review the latest revision before deleting shared history."

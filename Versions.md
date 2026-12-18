@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.9 (unreleased)
+
+The CLI can [migrate an accessible archive](docs/workflows/insecure.md#migrate-an-accessible-archive) to empty storage, verify a fresh restore and move the local binding. Other clients switch separately.
+
 ## v0.1.8 (unreleased)
 
 The CLI can [switch a clean client to a verified copy](docs/workflows/insecure.md#switch-to-a-copied-archive) of its archive. Preview the change and confirm it with the returned token. The client's applied revision and selected files stay unchanged until the next transfer.

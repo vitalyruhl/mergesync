@@ -12,7 +12,7 @@ use std::{
     path::Path,
 };
 
-const MARKER: &str = "mergesync.json";
+pub(super) const MARKER: &str = "mergesync.json";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -168,6 +168,11 @@ impl Generation {
     }
 }
 
+pub(super) struct Archive {
+    pub objects: std::collections::BTreeMap<String, String>,
+    pub generations: Vec<(Generation, Vec<Revision>)>,
+}
+
 impl Store<'_> {
     pub fn init(&self) -> Result<()> {
         directory(self.path)?;
@@ -202,15 +207,17 @@ impl Store<'_> {
         Ok(bytes)
     }
 
-    pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
+    fn manifests(&self) -> Result<Vec<std::path::PathBuf>> {
         self.check()?;
         let mut paths = Vec::new();
         for entry in fs::read_dir(self.path)? {
             let item = entry?;
             let name = item.file_name();
             let name = name.to_str().ok_or(INVALID)?;
-            if name == MARKER
-                || name.ends_with(".bundle")
+            if matches!(
+                name,
+                MARKER | "client.lock" | "credentials.txt" | "journal.json"
+            ) || name.ends_with(".bundle")
                 || (name.starts_with(".upload-") && name.ends_with(".tmp"))
             {
                 continue;
@@ -221,6 +228,11 @@ impl Store<'_> {
             paths.push(item.path());
         }
         paths.sort();
+        Ok(paths)
+    }
+
+    pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
+        let paths = self.manifests()?;
         let mut generation = Generation::default();
         let mut current = Vec::new();
         for path in paths.iter().rev() {
@@ -247,8 +259,18 @@ impl Store<'_> {
                 serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
             ));
         }
+        let history = self.validate_chain(scope, &generation, current.into_iter().rev())?;
+        Ok((generation, history))
+    }
+
+    fn validate_chain<'a>(
+        &self,
+        scope: &str,
+        generation: &Generation,
+        items: impl Iterator<Item = (&'a std::path::PathBuf, Revision)>,
+    ) -> Result<Vec<Revision>> {
         let mut history: Vec<Revision> = Vec::new();
-        for (index, (path, item)) in current.into_iter().rev().enumerate() {
+        for (index, (path, item)) in items.enumerate() {
             let slot = generation.slot.checked_add(index + 1).ok_or(INVALID)?;
             if item.schema != 1
                 || item.project != self.id
@@ -268,7 +290,80 @@ impl Store<'_> {
             }
             history.push(item);
         }
-        Ok((generation, history))
+        Ok(history)
+    }
+
+    /// Inventory only committed objects. A destructive restart may have
+    /// retired a whole generation. A partial retained chain is never enough.
+    pub fn inventory(&self, scope: &str) -> Result<Archive> {
+        let paths = self.manifests()?;
+        let mut objects = std::collections::BTreeMap::new();
+        objects.insert(MARKER.to_owned(), digest(&read(&self.path.join(MARKER))?));
+        let mut generations = Vec::new();
+        let mut generation = Generation::default();
+        let mut current = Vec::new();
+        let mut finish = |generation: &Generation,
+                          items: Vec<(&std::path::PathBuf, Revision)>|
+         -> Result<Vec<Revision>> {
+            let history = self.validate_chain(scope, generation, items.into_iter())?;
+            for item in &history {
+                self.bundle(generation, item)?;
+                objects.insert(
+                    generation.bundle_name(&item.bundle_sha256),
+                    item.bundle_sha256.clone(),
+                );
+            }
+            Ok(history)
+        };
+        let mut manifests = Vec::new();
+        for path in &paths {
+            let bytes = read(path)?;
+            let hash = digest(&bytes);
+            manifests.push((
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or(INVALID)?
+                    .to_string(),
+                hash.clone(),
+            ));
+            if let Ok(reset) = serde_json::from_slice::<Reset>(&bytes) {
+                let history = finish(&generation, std::mem::take(&mut current))?;
+                if reset.reset_schema != 1
+                    || reset.project != self.id
+                    || reset.scope != scope
+                    || reset.slot <= generation.slot
+                    || reset.nonce.is_empty()
+                    || reset.previous_receipt.len() != 64
+                    || !reset
+                        .previous_receipt
+                        .bytes()
+                        .all(|c| c.is_ascii_hexdigit())
+                    || *path != self.path.join(format!("{:016}.json", reset.slot))
+                    || ((!history.is_empty() || reset.slot == generation.slot + 1)
+                        && (reset.slot != generation.slot + history.len() + 1
+                            || reset.previous_receipt != super::receipt(&history)?))
+                {
+                    return Err(INVALID);
+                }
+                generations.push((generation, history));
+                generation = Generation {
+                    slot: reset.slot,
+                    id: hash,
+                };
+            } else {
+                current.push((
+                    path,
+                    serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
+                ));
+            }
+        }
+        let history = finish(&generation, current)?;
+        generations.push((generation, history));
+        objects.extend(manifests);
+        Ok(Archive {
+            objects,
+            generations,
+        })
     }
 
     pub fn history(&self, scope: &str, expected: &Generation) -> Result<Vec<Revision>> {

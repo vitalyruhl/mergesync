@@ -1,5 +1,6 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
+mod migrate;
 mod switch;
 pub use switch::SwitchReport;
 
@@ -87,6 +88,9 @@ fn marker(dir: &Path, name: &str) -> Result<bool> {
 }
 
 pub(super) fn check_cutover(state: &Path) -> Result<()> {
+    if marker(state, "migrate.pending")? {
+        return fail("MIGRATION_PENDING");
+    }
     if marker(state, "switch.pending")? {
         return fail("SWITCH_PENDING");
     }

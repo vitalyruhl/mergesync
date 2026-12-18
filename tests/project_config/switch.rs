@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(super) fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
@@ -30,7 +30,7 @@ fn established() -> Lab {
     lab
 }
 
-fn refused(lab: &Lab, args: &[&str], code: &str) {
+pub(super) fn refused(lab: &Lab, args: &[&str], code: &str) {
     let before = snapshot(lab.0.path());
     let out = lab.run("alpha", args);
     assert_eq!(snapshot(lab.0.path()), before);
@@ -98,7 +98,7 @@ fn preview(lab: &Lab) -> Value {
     .unwrap()
 }
 
-fn state(lab: &Lab) -> PathBuf {
+pub(super) fn state(lab: &Lab) -> PathBuf {
     let p: Value =
         serde_json::from_str(&lab.success("alpha", &["config", "list", "--json"])).unwrap();
     PathBuf::from(p["state"].as_str().unwrap())
