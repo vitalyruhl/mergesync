@@ -1,8 +1,10 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
+mod inspection;
 mod migrate;
 mod reseed;
 mod switch;
+pub use inspection::Inspection;
 pub use switch::SwitchReport;
 
 use super::{

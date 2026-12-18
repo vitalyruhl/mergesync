@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.12 (unreleased)
+
+[Inspect an archived revision](docs/workflows/insecure.md#inspect-an-archived-revision) with `restore --temp` or `restore --to DIR`. Both accept `--revision N` and leave the active client unchanged.
+
 ## v0.1.11 (unreleased)
 
 Automated [storage tests](tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.

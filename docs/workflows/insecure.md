@@ -133,6 +133,21 @@ The CLI changes the local binding only. It retains the previous profile and jour
 
 If interrupted with `SWITCH_PENDING`, keep writers paused and repeat the same confirmation with the same path and token. The CLI checks the saved evidence and the current binding before finishing. If the evidence changed, preserve both archives and the client state for review. Never delete the pending record to bypass a refusal. If no switch is pending, repeat the preview after resolving the change.
 
+## Inspect an archived revision
+
+From 0.1.12, run these commands inside a configured project. Use `history` to find revision numbers.
+
+```powershell
+mergesync history
+mergesync restore --revision 3 --temp
+mergesync restore --temp
+mergesync restore --revision 3 --to "C:\Temp\Review 3"
+```
+
+Each `--temp` call creates a unique folder under the system temporary directory. Omit `--revision` to read the latest committed version. The short output is the absolute folder path. Open it in your file manager, review the files and delete the folder manually when finished. The operating system may clear temporary files. Use `--to` for a location you choose. Its parent must exist and the destination must be new or empty, outside the project, archive and local state. Use a private location for plaintext files.
+
+The CLI reads the configured archive and verifies the selected revision. Local edits and pending transfers stay in place. The copy contains the selected files at their project-relative paths and has no sync relationship with the original. No second profile or `init` is needed. Use `--json` for `path`, `revision`, `commit` and the file count in `files`. A protected profile requires OS approval. These options are CLI-only and cannot be combined with explicit client settings.
+
 ## Explicit paths and recovery
 
 For scripting, start with a **separate** disposable layout. This example initializes its own exchange.
@@ -157,7 +172,7 @@ mergesync status --id demo --project a --root notes --state a-state --target exc
 
 - Target-only `init --id ID --target DIR` runs once on an existing, empty target from outside a configured checkout. Reuse the same project ID, approved roots, policy and optional rules on every client. A changed scope blocks synchronization. Give each checkout its own initially empty state directory and retain it across restarts.
 - `sync` captures the selected files, including deletions, and reconciles in both directions. Keep other writers paused. The client queues local captures for transfer and retry. Rerun `sync` after an outage to replay older captures before newer edits. Keep the complete target history together. Later bundles depend on earlier ones.
-- `restore` needs empty selected roots and a fresh client state. Use `--revision 1` to inspect an earlier revision in a separate directory. A restore never rewinds the shared target.
+- Plain `restore` needs empty selected roots and a fresh client state. Use `--revision 1` to start at an earlier revision. For a disposable copy use [inspection mode](#inspect-an-archived-revision). A restore never rewinds the shared target.
 - Only `push --remote origin --branch feature` (with configured or explicit paths) performs a **real Git push** of the named local branch to the same remote branch. Repeat `--branch` for several branches. Use a single named remote with identical fetch and push URLs. The client stages a local snapshot before pushing and queues it only for refs Git reports as updated. A partial push returns an error and identifies backup success or pending work. A failed transfer after a successful push reports `PUSH_SUCCEEDED_BACKUP_PENDING`. Retry with `sync`. Ordinary Git pushes and commits do not invoke MergeSync. A previously unseen remote tip may set `missed_capture` on a later wrapped push. Historical working files cannot be reconstructed from that event.
 - Configured `status` reports the software version in JSON, applied revision, remote revision, local changes, pending count and conflict commit. `OFFLINE` means freshness is unknown. If an apply was interrupted, remove the obstruction and rerun `sync`. After `APPLY_RECOVERED`, check the target again for newer updates. File replacement is atomic per file, not across the entire project.
 - On `CONFLICT`, inspect the remote version using a separate restore. Review **all** selected files, incorporate the desired changes locally, then use `resolve` with the same arguments as `sync` plus `--reviewed <conflict-commit>` from `status`. This explicitly publishes the entire reviewed selection, including deletions. A changed remote tip requires another review. The original snapshots remain in local Git history.

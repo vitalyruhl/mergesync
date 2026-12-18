@@ -39,10 +39,24 @@ pub(super) fn validate(
     rules: Option<&Path>,
     files: &Files,
 ) -> Result<()> {
+    validate_snapshot(state, project, roots, rules, files)?;
+    check_spelling(project, files)
+}
+
+pub(super) fn validate_snapshot(
+    state: &Path,
+    project: &Path,
+    roots: &[&str],
+    rules: Option<&Path>,
+    files: &Files,
+) -> Result<()> {
     let tmp = tempfile::tempdir_in(state)?;
     let dir = tmp.path();
     fs::write(dir.join(".syncignore"), read(&project.join(".syncignore"))?)?;
     for root in roots {
+        for component in root.split('/') {
+            validate_name(component)?;
+        }
         fs::create_dir_all(dir.join(root))?;
     }
     for (name, data) in files {
@@ -64,7 +78,7 @@ pub(super) fn validate(
     if snapshot(dir, roots, rules)? != *files {
         return fail("SCOPE_CHANGED");
     }
-    check_spelling(project, files)
+    Ok(())
 }
 
 // Private staging cannot see excluded neighbors in the live checkout.
