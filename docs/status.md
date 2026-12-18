@@ -2,7 +2,9 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-The two-client SMB and interactive Windows checks below used development build **0.0.16**. Check [v0.1.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) for the tests run on the release build. Agent tests use synthetic data. HITL means human-in-the-loop acceptance by an operator. A pending or unavailable test leaves that combination unverified.
+The v0.2.0 development candidate passed [Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50301570382), including CLI and MCP history, local saves, isolated SMB interruption and protected access checks. See [v0.2.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0) for release artifacts and upgrade constraints.
+
+The earlier two-client SMB and interactive Windows checks below used development build **0.0.16**. Check [v0.1.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) for the tests run on the release build. Agent tests use synthetic data. HITL means human-in-the-loop acceptance by an operator. A pending or unavailable test leaves that combination unverified.
 
 | Function or platform | Implementation | Agent verification | HITL |
 | --- | --- | --- | --- |
@@ -16,7 +18,7 @@ The two-client SMB and interactive Windows checks below used development build *
 | Ubuntu CLI without sudo | Implemented | Ubuntu 24.04.5 AMD64 VPS passed local APT install, two-client sync and removal | Pending |
 | Ubuntu protected profiles with sudo | Experimental | Isolated Ubuntu test passed missing helper, denial, scoped passwordless approval, ACL, normal sync, local reset and disable | Interactive password prompt pending |
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
-| [Optional MCP](mcp.md) | Development from 0.1.3 | Local CLI and stdio tests on Windows and Ubuntu, two Windows clients over SMB on 0.1.3 | Pending |
+| [Optional MCP](mcp.md) | Available in v0.2.0 | Local CLI and stdio tests on Windows and Ubuntu, two Windows clients over SMB on 0.1.3 | Pending |
 | Snapshot signing and encryption | Planned | Pending | Pending |
 
 ## Interrupted uploads

@@ -2,12 +2,12 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-Development builds from 0.1.3 include an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
+MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
 
 ## Start a session
 
 1. Configure the selection and remote in the CLI and check `mergesync status` in the intended project. Use a separate profile on each machine.
-2. Build with `cargo build --locked --release --features mcp` or install the matching optional Debian package. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
+2. Use the optional executable from the [Windows ZIP or matching Debian package](installation.md), or build with `cargo build --locked --release --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
 3. Configure your MCP client to launch the absolute path to `mergesync-mcp` (on Windows, `mergesync-mcp.exe`) in the project directory under the same user and profile environment as the CLI. Start without arguments for inspection. No network listener, registration or background service is installed.
 4. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
 
