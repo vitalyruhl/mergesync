@@ -138,6 +138,7 @@ impl Client<'_> {
             local_changed: matches!(action, Action::Restart) && !live.is_empty(),
             product_push: None,
             missed_capture: false,
+            saves: Vec::new(),
         })
     }
 }

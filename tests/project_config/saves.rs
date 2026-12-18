@@ -39,6 +39,20 @@ fn one_time_save_is_offline_filtered_and_independent() {
 }
 
 #[test]
+fn saves_in_a_different_checkout_warn_and_cannot_be_selected() {
+    let lab = standalone();
+    let dest = lab.dir("beta/saved");
+    let report: Value = serde_json::from_str(&lab.success(
+        "alpha",
+        &["save", "notes", dest.to_str().unwrap(), "--json"],
+    ))
+    .unwrap();
+    assert!(report["warning"].as_str().unwrap().contains("Git"));
+    lab.success("beta", &["init", "--id", "other", "--root", "notes"]);
+    assert!(!lab.run("beta", &["add", "saved"]).status.success());
+}
+
+#[test]
 fn save_never_writes_to_a_selected_root_state_or_remote() {
     let lab = pair();
     let state = switch::state(&lab);
@@ -126,4 +140,118 @@ fn fixed_and_repeated_destinations_keep_previous_copies() {
     );
     lab.success("alpha", &["save", "remove", &id]);
     assert!(!lab.run("alpha", &["add", "saves"]).status.success());
+}
+
+#[test]
+fn automatic_save_after_sync_is_retryable_and_does_not_change_revision() {
+    let lab = pair();
+    let dest = lab.dir("disk/backup");
+    fs::create_dir(lab.dir("disk")).unwrap();
+    let id = register(&lab, dest.to_str().unwrap());
+    let sync =
+        || -> Value { serde_json::from_str(&lab.success("alpha", &["sync", "--json"])).unwrap() };
+    let first = sync();
+    let saved_file = || {
+        fs::read_dir(&dest)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("sub/file.md")
+    };
+    let original = saved_file();
+    assert_eq!(first["revision"], 1);
+    assert_eq!(first["saves"][0]["status"], "SAVED");
+    assert_eq!(fs::read(&original).unwrap(), b"client A");
+    assert_eq!(sync()["saves"][0]["status"], "UNCHANGED");
+    fs::rename(lab.dir("disk"), lab.dir("offline")).unwrap();
+    fs::write(lab.dir("alpha/notes/sub/file.md"), b"new").unwrap();
+    let missed = sync();
+    assert_eq!(missed["remote"], "VERIFIED");
+    assert_eq!(missed["revision"], 2);
+    assert_eq!(missed["saves"][0]["status"], "FAILED");
+    assert_eq!(missed["saves"][0]["id"], id);
+    assert!(!lab.dir("disk").exists());
+    fs::rename(lab.dir("offline"), lab.dir("disk")).unwrap();
+    let retry = sync();
+    assert_eq!(retry["revision"], 2);
+    assert_eq!(retry["saves"][0]["status"], "SAVED");
+    assert_eq!(sync()["saves"][0]["status"], "UNCHANGED");
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 2);
+    fs::remove_file(lab.dir("alpha/notes/sub/file.md")).unwrap();
+    assert_eq!(sync()["saves"][0]["status"], "SAVED");
+    assert_eq!(fs::read(&original).unwrap(), b"client A");
+}
+
+#[test]
+fn retry_verifies_a_copy_when_its_acknowledgement_was_lost() {
+    let lab = pair();
+    let dest = lab.dir("backup");
+    register(&lab, dest.to_str().unwrap());
+    lab.success("alpha", &["sync"]);
+    let receipt = fs::read_dir(switch::state(&lab))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("save-")
+        })
+        .unwrap();
+    let mut saved: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    saved["complete"] = false.into();
+    let interrupt = || fs::write(&receipt, serde_json::to_vec(&saved).unwrap()).unwrap();
+    interrupt();
+    lab.success("alpha", &["sync"]);
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&receipt).unwrap()).unwrap()["complete"],
+        true
+    );
+    interrupt();
+    let file = Path::new(saved["path"].as_str().unwrap()).join("sub/file.md");
+    fs::write(&file, b"unrelated edit").unwrap();
+    lab.success("alpha", &["sync"]);
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 2);
+    assert_eq!(fs::read(file).unwrap(), b"unrelated edit");
+    assert_eq!(
+        fs::read(lab.dir("alpha/notes/sub/file.md")).unwrap(),
+        b"client A"
+    );
+}
+
+#[test]
+fn failed_sync_never_triggers_a_save() {
+    let lab = pair();
+    let dest = lab.dir("backup");
+    register(&lab, dest.to_str().unwrap());
+    fs::rename(lab.dir("exchange"), lab.dir("offline")).unwrap();
+    fs::write(lab.dir("alpha/notes/sub/file.md"), b"new").unwrap();
+    assert!(!lab.run("alpha", &["sync"]).status.success());
+    assert!(!dest.exists());
+}
+#[cfg(feature = "mcp")]
+#[test]
+fn sync_via_mcp_obeys_registered_rules_without_accepting_overrides() {
+    let lab = pair();
+    let dest = lab.dir("private-backup");
+    register(&lab, dest.to_str().unwrap());
+    let replies = super::mcp::rpc(
+        &lab,
+        "alpha",
+        true,
+        &[
+            ("mergesync_save", serde_json::json!({})),
+            ("mergesync_sync", serde_json::json!({"destination":"other"})),
+            ("mergesync_sync", serde_json::json!({})),
+        ],
+    );
+    assert_eq!(replies[2]["error"]["code"], -32602);
+    assert_eq!(replies[3]["error"]["code"], -32602);
+    let response = &replies[4]["result"]["structuredContent"];
+    assert_eq!(response["saves"][0]["status"], "SAVED");
+    assert!(!response.to_string().contains("private-backup"));
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
 }

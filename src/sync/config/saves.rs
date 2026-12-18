@@ -46,6 +46,15 @@ fn existing_parent(path: &Path) -> Result<PathBuf> {
     parent.ok_or(Error::UnsafePath)
 }
 
+fn in_checkout(parent: &Path) -> Result<bool> {
+    for dir in parent.ancestors() {
+        if marker(dir, ".git")? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Profile {
     fn saved_files(&self, source: &Path) -> Result<(String, Files)> {
         let path = absolute_local(&self.project, source)?;
@@ -95,13 +104,12 @@ impl Profile {
         if dst == parent && fs::read_dir(&dst)?.next().is_some() {
             return fail("TARGET_NOT_EMPTY");
         }
-        let inside = resolved.starts_with(self.project.canonicalize()?);
-        Ok((dst, inside))
+        Ok((dst, in_checkout(&parent)?))
     }
 
-    pub fn save_once(&self, source: &Path, destination: &Path, dry_run: bool) -> Result<Value> {
+    fn save_guard(&self) -> Result<Option<fs::File>> {
         selection::project_directory(&self.state)?;
-        let _lock = if marker(&self.state, "client.lock")? {
+        let lock = if marker(&self.state, "client.lock")? {
             let lock = selection::open_single_file(&self.state.join("client.lock"))?;
             lock.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
             Some(lock)
@@ -109,10 +117,18 @@ impl Profile {
             None
         };
         check_cutover(&self.state)?;
+        if Self::load()? != *self {
+            return fail("PROFILE_CHANGED");
+        }
+        Ok(lock)
+    }
+
+    pub fn save_once(&self, source: &Path, destination: &Path, dry_run: bool) -> Result<Value> {
+        let _lock = self.save_guard()?;
         let (root, data) = self.saved_files(source)?;
         let (path, inside) = self.save_destination(&dates::expand(destination)?)?;
         let mut report = json!({"source":root,"path":path,"files":data.len(),"dry_run":dry_run});
-        if inside && marker(&self.project, ".git")? {
+        if inside {
             report["warning"] =
                 json!("Destination is inside a Git checkout. Review Git exclusions.");
         }
@@ -121,23 +137,31 @@ impl Profile {
                 eprintln!("Save {root} to {}", path.display());
             }
             approval::authorize(self, "save local copy")?;
-            if Self::load()? != *self || self.saved_files(source)?.1 != data {
-                return fail("SOURCE_CHANGED");
-            }
-            make_dir(&path)?;
-            self.save_destination(&path)?;
-            if inside
-                && !save(
-                    &path.join(selection::SAVE_MARKER),
-                    b"MergeSync local save\n",
-                    false,
-                )?
-            {
-                return fail("TARGET_NOT_EMPTY");
-            }
-            files::apply(&path, &Files::new(), &data)?;
+            self.write_copy(source, &path, &data)?;
         }
         Ok(report)
+    }
+
+    fn write_copy(&self, source: &Path, path: &Path, data: &Files) -> Result<()> {
+        if Self::load()? != *self || &self.saved_files(source)?.1 != data {
+            return fail("SOURCE_CHANGED");
+        }
+        self.save_destination(path)?;
+        make_dir(path)?;
+        let (_, inside) = self.save_destination(path)?;
+        if (inside
+            || path
+                .canonicalize()?
+                .starts_with(self.project.canonicalize()?))
+            && !save(
+                &path.join(selection::SAVE_MARKER),
+                b"MergeSync local save\n",
+                false,
+            )?
+        {
+            return fail("TARGET_NOT_EMPTY");
+        }
+        files::apply(path, &Files::new(), data)
     }
 }
 
@@ -207,7 +231,7 @@ impl Profile {
             anchor,
         };
         let mut report = json!({"id":rule.id,"source":rule.source,"destination":rule.destination,"path":preview,"dry_run":dry_run});
-        if inside && marker(&self.project, ".git")? {
+        if inside {
             report["warning"] =
                 json!("Destination is inside a Git checkout. Review Git exclusions.");
         }
@@ -239,6 +263,7 @@ impl Profile {
             };
             match self.save_destination(&candidate) {
                 Err(Error::Sync("TARGET_NOT_EMPTY")) => continue,
+                Ok(_) if candidate.try_exists()? => continue,
                 other => return other,
             }
         }
@@ -246,11 +271,25 @@ impl Profile {
     }
 
     pub fn run_save(&self, id: &str, dry_run: bool) -> Result<Value> {
+        let _lock = self.save_guard()?;
         let rule = self.save_rule(id)?;
-        if switch::archive_id(&rule.anchor, false)? != rule.identity {
-            return fail("SAVE_DESTINATION_CHANGED");
+        let (_, data) = self.saved_files(Path::new(&rule.source))?;
+        let (path, inside) = self.rule_destination(rule)?;
+        let mut report =
+            json!({"id":id,"path":path,"source":rule.source,"files":data.len(),"dry_run":dry_run});
+        if inside {
+            report["warning"] =
+                json!("Destination is inside a Git checkout. Review Git exclusions.");
         }
-        let (path, _) = self.available_save(&dates::expand(&rule.destination)?)?;
-        self.save_once(Path::new(&rule.source), &path, dry_run)
+        if !dry_run {
+            if self.require_uac {
+                eprintln!("Save {} to {}", rule.source, path.display());
+            }
+            approval::authorize(self, "run local save")?;
+            self.record_copy(rule, &path, &data)?;
+        }
+        Ok(report)
     }
 }
+mod automatic;
+pub use automatic::SaveOutcome;

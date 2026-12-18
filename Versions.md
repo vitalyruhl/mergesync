@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.15 (unreleased)
+
+Run registered [local saves](docs/workflows/insecure.md#recurring-local-saves) after a successful sync. Report each result independently and retry missed copies on the next sync.
+
 ## v0.1.14 (unreleased)
 
 Register and manage [recurring local saves](docs/workflows/insecure.md#recurring-local-saves). Preview timestamped destinations or run a rule manually.

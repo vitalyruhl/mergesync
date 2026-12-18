@@ -4,6 +4,7 @@ mod inspection;
 mod migrate;
 mod reseed;
 mod saves;
+pub use saves::SaveOutcome;
 mod switch;
 pub use inspection::Inspection;
 pub use switch::SwitchReport;

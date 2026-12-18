@@ -557,6 +557,14 @@ fn run(args: &[String]) -> Result<(), Failure> {
             r.missed_capture,
             r.conflict.as_deref().unwrap_or("-")
         );
+        for save in &r.saves {
+            println!(
+                "save {} {} {}",
+                save.id,
+                save.status,
+                save.error.unwrap_or("")
+            );
+        }
     }
     Ok(())
 }

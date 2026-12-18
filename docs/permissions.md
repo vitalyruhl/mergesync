@@ -13,6 +13,7 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `status`, `diff`, `log`, `history`, `doctor`, `list` | Allowed | Allowed | Allowed | Allowed |
 | `config get`, `config list`, `remote list`, `remote test` | Allowed | Allowed | Allowed | Allowed |
 | Ordinary configured `push`, `pull`, `sync` | Allowed | Allowed | Allowed | Allowed |
+| Automatic local saves within an allowed transfer, using registered rules only | Allowed | Allowed | Allowed | Allowed |
 | `init` | Allowed | Allowed | Approval | Blocked |
 | `add`, `remove` | Allowed | Allowed | Approval | Blocked |
 | `remote add`, `remote remove` | Allowed | Allowed | Approval | Blocked |
@@ -36,6 +37,8 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | Enable or disable `require_UAC` | Approval | Blocked | Approval | Blocked |
 
 The ordinary `push` row covers MergeSync data only. The optional Git operation with `--remote` and `--branch` can publish product code. The CLI treats that as a separate CLI operation requiring approval when protection is enabled.
+
+Registering a rule authorizes future automatic writes to the selected destination without an additional prompt. Review the CLI preview before approving. Remove the rule to stop future writes.
 
 A normal synchronization can propagate a selected deletion, including deletion of a Git-tracked working file. The approval policy controls exceptional operations. It does not provide a backup or restrict other programs with direct access to the files or share.
 
