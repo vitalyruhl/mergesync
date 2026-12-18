@@ -9,18 +9,21 @@ a="$name-a"
 b="$name-b"
 cleanup() {
     set +e
-    docker rm -f "$a" "$b" "$server" >/dev/null 2>&1
+    # Keep Samba available until both clients have released their mounts.
+    docker rm -f "$a" "$b" >/dev/null 2>&1
     for side in a b; do
-        if mountpoint -q "$scratch/$side"; then
-            sudo umount "$scratch/$side" || sudo umount -l "$scratch/$side"
+        # Avoid stat on a disconnected CIFS path. Never recurse into a mount.
+        if findmnt --nocanonicalize -rn -M "$scratch/$side" >/dev/null; then
+            sudo umount -c "$scratch/$side" || sudo umount -cl "$scratch/$side"
         fi
+        rmdir -- "$scratch/$side"
     done
+    docker rm -f "$server" >/dev/null 2>&1
     docker network rm "$name" >/dev/null 2>&1
     docker image rm "$name" >/dev/null 2>&1
-    # Never recurse into an attached share, even if unmount failed.
-    if ! mountpoint -q "$scratch/a" && ! mountpoint -q "$scratch/b"; then
-        rm -rf -- "$scratch"
-    fi
+    rm -f -- "$scratch"/{credentials,password,expected}
+    rm -rf -- "$scratch/build"
+    rmdir -- "$scratch"
 }
 trap cleanup EXIT
 mkdir "$scratch"/{a,b,build}
@@ -75,6 +78,21 @@ docker exec "$a" touch /lab/offline
 barrier stopped
 docker start "$server" >/dev/null
 ready
+# TCP availability does not imply both existing CIFS sessions reconnected.
+# Probe outside all archives. Only the probe may retry, never the cutover.
+probe() {
+    docker exec "$1" sh -ec 'printf "%s" "$1" > /share/.reconnect' sh "$3" &&
+        docker exec "$2" sh -ec 'test "$(cat /share/.reconnect)" = "$1"' sh "$3"
+}
+for attempt in {1..30}; do
+    if probe "$a" "$b" "a-$attempt" && probe "$b" "$a" "b-$attempt"; then
+        echo "Both SMB sessions passed cross-client reads and writes on attempt $attempt"
+        break
+    fi
+    if (( attempt == 30 )); then echo "CIFS sessions did not recover" >&2; exit 1; fi
+    sleep 1
+done
+docker exec "$a" rm -- /share/.reconnect
 docker exec "$a" touch /lab/online
 wait "$writer"
 phase "$b" switch
