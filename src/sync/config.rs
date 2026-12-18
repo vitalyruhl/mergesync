@@ -6,7 +6,8 @@ mod reseed;
 mod saves;
 pub use saves::SaveOutcome;
 mod switch;
-pub use inspection::Inspection;
+pub(super) use inspection::history_scratch;
+pub use inspection::{Inspection, RevisionDetail};
 pub use switch::SwitchReport;
 
 use super::{

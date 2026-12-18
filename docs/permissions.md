@@ -25,7 +25,9 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `remote reseed --dangerous-reseed --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
 | `config set` for ordinary settings | Allowed | Allowed | Approval | Blocked |
 | `restore` into a fresh client | Allowed | Allowed | Approval | Blocked |
-| `restore --temp` or `restore --to DIR` | Allowed | Blocked | Approval | Blocked |
+| History details, comparisons and save summaries without destinations | Allowed | Allowed | Allowed | Allowed |
+| `restore --temp` and historical file content | Allowed | Only with `--allow-inspection` | Approval | Blocked |
+| `restore --to DIR` | Allowed | Blocked | Approval | Blocked |
 | `save --dry-run` | Allowed | Blocked | Allowed | Blocked |
 | `save` or `save --once` | Allowed | Blocked | Approval | Blocked |
 | `save list`, `save test ID` | Allowed | Blocked | Allowed | Blocked |

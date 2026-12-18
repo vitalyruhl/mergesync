@@ -86,7 +86,9 @@ impl Client<'_> {
                         self.id,
                     )?;
                     let mut item = Revision {
-                        schema: 1,
+                        schema: 2,
+                        captured_at: None,
+                        published_at: None,
                         mode: MODE.into(),
                         project: self.id.into(),
                         scope: journal.scope.clone(),

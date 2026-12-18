@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.2.0-dev.16–17 (unreleased)
+
+[Search history](docs/workflows/insecure.md#search-revision-history) by capture or publication time, compare revisions and inspect save outcomes through [MCP](docs/mcp.md). Historical file reads and temporary copies require separate authorization. Update all clients before writing new manifests. The new reader accepts old archives and journals. Earlier readers reject timestamped revisions.
+
 ## v0.1.15 (unreleased)
 
 Run registered [local saves](docs/workflows/insecure.md#recurring-local-saves) after a successful sync. Report each result independently and retry missed copies on the next sync.
@@ -79,7 +83,7 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 | Milestone | Target |
 | --- | --- |
 | After v0.1.0 | WinGet submission and catalog installation tests on two computers. Local APT installation tested on Ubuntu 24.04 AMD64. Ubuntu network interruption testing remains open. |
-| v0.2.0 | First add safe cleanup of abandoned temporary uploads, then the optional MCP server. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
+| v0.2.0 | Add upload recovery, storage changes, local saves, timestamped history and optional MCP inspection. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
 | v0.4.0 | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |

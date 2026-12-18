@@ -95,7 +95,7 @@ bash packaging/debian/build.sh "$src" "$out"
 printf 'Package directory %s\n' "$out"
 ```
 
-For an offline build, supply the dependencies matching the release lockfile with Cargo's directory source replacement and set `CARGO_NET_OFFLINE=true`. The build script resolves shared libraries with `dpkg-shlibdeps`, includes license notices and uses `dpkg-deb --root-owner-group`. The Debian revision is `-1` for the first packaging of a release. Increment it if packaging changes require a replacement for the same upstream version.
+For an offline build, supply the dependencies matching the release lockfile with Cargo's directory source replacement and set `CARGO_NET_OFFLINE=true`. The build script resolves shared libraries with `dpkg-shlibdeps`, includes license notices and uses `dpkg-deb --root-owner-group`. Development versions use `~0dev.N`, `~beta.N` and `~rc.N` in Debian metadata to sort before the final release, in that order. Binaries retain their Cargo prerelease identifiers. Signed release staging still requires a stable tag. The Debian revision is `-1` for the first packaging of a release. Increment it if packaging changes require a replacement for the same upstream version.
 
 ## Test on a clean system
 

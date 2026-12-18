@@ -2,7 +2,7 @@
 
 Build the matching CLI and MCP binaries with `cargo build --locked --release --all-features`. Run `python -IB tests/storage/flow.py target/release` from the repository root. This creates disposable local projects, profiles and archives and removes them on exit. Git and Python 3 must be available. The [CI workflow](../../.github/workflows/ci.yml) runs the sequence on Windows and Ubuntu.
 
-Two clients verify CLI and stdio MCP versions, reject MCP overrides and divergent history, migrate and rebind, write only to the new target, provoke a conflict, reseed from reviewed bytes and compare a fresh restore by SHA-256. The divergent archive and stale peer are independent fixtures.
+Two clients verify CLI and stdio MCP versions, reject MCP overrides and divergent history, migrate and rebind, write only to the new target, provoke a conflict, reseed from reviewed bytes and compare a fresh restore by SHA-256. After migration the test compares relative CLI and MCP history, checks the peer change and local save receipt, reads an older file and verifies a temporary copy. The SMB run also checks protected content denial. The divergent archive and stale peer are independent fixtures.
 
 ## Hosted SMB test
 

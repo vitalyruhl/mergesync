@@ -172,6 +172,23 @@ fn automatic_save_after_sync_is_retryable_and_does_not_change_revision() {
     assert_eq!(missed["revision"], 2);
     assert_eq!(missed["saves"][0]["status"], "FAILED");
     assert_eq!(missed["saves"][0]["id"], id);
+    #[cfg(feature = "mcp")]
+    {
+        let reply = mcp::rpc(
+            &lab,
+            "alpha",
+            false,
+            &[("mergesync_saves", serde_json::json!({}))],
+        );
+        let summary = &reply[2]["result"]["structuredContent"]["rules"][0];
+        assert_eq!(summary["status"], "SAVED");
+        assert_eq!(summary["last_automatic"]["status"], "FAILED");
+        assert_eq!(
+            summary["last_automatic"]["error"],
+            missed["saves"][0]["error"]
+        );
+        assert!(!summary.to_string().contains("disk"));
+    }
     assert!(!lab.dir("disk").exists());
     fs::rename(lab.dir("offline"), lab.dir("disk")).unwrap();
     let retry = sync();

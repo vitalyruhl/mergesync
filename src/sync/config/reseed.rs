@@ -95,7 +95,9 @@ impl Profile {
         };
         store.initialize(generation.lineage.clone())?;
         let mut item = Revision {
-            schema: 1,
+            schema: 2,
+            captured_at: None,
+            published_at: None,
             project: self.id.clone(),
             scope: review["report"]["scope"].as_str().ok_or(INVALID)?.into(),
             mode: MODE.into(),
