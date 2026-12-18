@@ -65,3 +65,65 @@ fn save_never_writes_to_a_selected_root_state_or_remote() {
         b"client A"
     );
 }
+
+fn register(lab: &Lab, dest: &str) -> String {
+    let response: Value =
+        serde_json::from_str(&lab.success("alpha", &["save", "notes", dest, "--always", "--json"]))
+            .unwrap();
+    response["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn recurring_rules_preview_run_and_remove_without_overwrite() {
+    let lab = standalone();
+    let dest = lab.dir("archive/{year}/notes-{date}-{datetime}");
+    let dest = dest.to_str().unwrap();
+    let before = snapshot(lab.0.path());
+    lab.success("alpha", &["save", "notes", dest, "--always", "--dry-run"]);
+    assert_eq!(snapshot(lab.0.path()), before);
+    let id = register(&lab, dest);
+    assert!(!lab.dir("archive").exists());
+    assert!(lab.success("alpha", &["save", "list"]).contains(&id));
+    let before = snapshot(lab.0.path());
+    let preview: Value =
+        serde_json::from_str(&lab.success("alpha", &["save", "test", &id, "--json"])).unwrap();
+    let relative = Path::new(preview["path"].as_str().unwrap())
+        .strip_prefix(lab.dir("archive"))
+        .unwrap();
+    assert!(!relative.to_str().unwrap().contains('{'));
+    assert_eq!(relative.components().count(), 2);
+    assert_eq!(snapshot(lab.0.path()), before);
+    let saved: Value =
+        serde_json::from_str(&lab.success("alpha", &["save", "run", &id, "--json"])).unwrap();
+    let path = Path::new(saved["path"].as_str().unwrap());
+    assert_eq!(fs::read(path.join("sub/file.md")).unwrap(), b"client A");
+    lab.success("alpha", &["save", "remove", &id]);
+    assert!(!lab.success("alpha", &["save", "list"]).contains(&id));
+    assert!(path.exists());
+    refused(&lab, &["save", "run", &id], "UNKNOWN_SAVE");
+}
+
+#[test]
+fn fixed_and_repeated_destinations_keep_previous_copies() {
+    let lab = standalone();
+    let id = register(&lab, "saves/fixed");
+    let run = || -> Value {
+        serde_json::from_str(&lab.success("alpha", &["save", "run", &id, "--json"])).unwrap()
+    };
+    let first = run();
+    fs::write(lab.dir("alpha/notes/sub/file.md"), b"second").unwrap();
+    let second = run();
+    assert_ne!(first["path"], second["path"]);
+    for saved in [&first, &second] {
+        assert_eq!(
+            Path::new(saved["path"].as_str().unwrap()).parent(),
+            Some(lab.dir("alpha/saves/fixed").as_path())
+        );
+    }
+    assert_eq!(
+        fs::read(Path::new(first["path"].as_str().unwrap()).join("sub/file.md")).unwrap(),
+        b"client A"
+    );
+    lab.success("alpha", &["save", "remove", &id]);
+    assert!(!lab.run("alpha", &["add", "saves"]).status.success());
+}

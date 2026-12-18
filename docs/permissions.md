@@ -27,6 +27,8 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `restore --temp` or `restore --to DIR` | Allowed | Blocked | Approval | Blocked |
 | `save --dry-run` | Allowed | Blocked | Allowed | Blocked |
 | `save` or `save --once` | Allowed | Blocked | Approval | Blocked |
+| `save list`, `save test ID` | Allowed | Blocked | Allowed | Blocked |
+| `save --always`, `save remove ID`, `save run ID` | Allowed | Blocked | Approval | Blocked |
 | `resolve --reviewed` | Allowed | Blocked | Approval | Blocked |
 | `init --force` | Allowed | Blocked | Approval | Blocked |
 | `init --dangerous-reinit` | Allowed | Blocked | Approval | Blocked |

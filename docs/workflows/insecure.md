@@ -147,6 +147,22 @@ By default the CLI saves once. It copies selected files directly into a new or e
 
 Keep the destination outside selected roots, local state and archive storage. Inside the project a `.mergesync-save` marker prevents selecting the copy for sync later. Keep that marker intact and review your Git ignore rules separately. MergeSync never edits them.
 
+### Recurring local saves
+
+From 0.1.14, register a rule with `--always`. Registration changes the host profile and prints a rule ID. Preview registration with `--dry-run` first. Replace `ID` below with the returned identifier.
+
+```powershell
+mergesync save notes "D:\Backups\notes" --always
+mergesync save list
+mergesync save test ID
+mergesync save run ID
+mergesync save remove ID
+```
+
+`test` previews a copy. `run` saves immediately. `remove` forgets the rule and preserves all copies. A fixed recurring destination contains timestamped subfolders. For a custom layout, use a template such as `D:\Backups\{year}\notes-{datetime}`. Placeholders expand in UTC to `YYYY`, `YYYY-MM-DD` for `{date}` and `YYYY-MM-DD_HH-MM-SS` for `{datetime}`. A numeric suffix separates simultaneous saves. One-time saves also accept templates and refuse nonempty destinations.
+
+Connect the intended disk before registration. MergeSync checks the identity of the existing parent directory before running a rule. If that directory is replaced, review the disk and register the rule again. Rule settings are local. Upgrade older clients before using a profile with saved rules.
+
 ## Inspect an archived revision
 
 From 0.1.12, run these commands inside a configured project. Use `history` to find revision numbers.

@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.14 (unreleased)
+
+Register and manage [recurring local saves](docs/workflows/insecure.md#recurring-local-saves). Preview timestamped destinations or run a rule manually.
+
 ## v0.1.13 (unreleased)
 
 [Save a local copy](docs/workflows/insecure.md#save-a-local-copy) of an approved folder with the CLI, including while the remote is offline.
