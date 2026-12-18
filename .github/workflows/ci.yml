@@ -38,6 +38,19 @@ jobs:
         run: cargo +stable test --locked --test shared_target -- --ignored
       - name: Build release binaries
         run: cargo +stable build --locked --release --all-features
+      - name: Test two-client storage changes and CLI and MCP compatibility
+        run: python -IB tests/storage/flow.py target/release
+      - name: Test separate SMB connections, interrupted cutover and protected profiles
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cifs-utils
+          if ! sudo modprobe cifs; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe cifs
+          fi
+          timeout --kill-after=20s 6m bash tests/storage/smb.sh
       - name: Test APT gates and disposable signing on Linux
         if: runner.os == 'Linux'
         run: |
