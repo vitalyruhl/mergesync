@@ -133,6 +133,20 @@ The CLI changes the local binding only. It retains the previous profile and jour
 
 If interrupted with `SWITCH_PENDING`, keep writers paused and repeat the same confirmation with the same path and token. The CLI checks the saved evidence and the current binding before finishing. If the evidence changed, preserve both archives and the client state for review. Never delete the pending record to bypass a refusal. If no switch is pending, repeat the preview after resolving the change.
 
+## Save a local copy
+
+From 0.1.13, choose an approved directory or a subdirectory in a configured project. A remote is optional. Paths are absolute or relative to the project root.
+
+```powershell
+mergesync save notes "D:\Backups\notes" --dry-run
+mergesync save notes "D:\Backups\notes"
+mergesync save notes ./saves/first --once
+```
+
+By default the CLI saves once. It copies selected files directly into a new or empty local directory, preserving relative paths and verifying bytes. It honors the project's selection policy, including exclusions. Review the resolved destination and file count with `--dry-run`. Use a private destination on another disk for protection against disk loss. These are plaintext copies. No sync revision is created.
+
+Keep the destination outside selected roots, local state and archive storage. Inside the project a `.mergesync-save` marker prevents selecting the copy for sync later. Keep that marker intact and review your Git ignore rules separately. MergeSync never edits them.
+
 ## Inspect an archived revision
 
 From 0.1.12, run these commands inside a configured project. Use `history` to find revision numbers.

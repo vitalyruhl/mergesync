@@ -27,6 +27,7 @@ In a configured project or subdirectory:
   mergesync init --dangerous-reinit    DELETE shared revisions, keep local files
   mergesync pull|sync|push --force --expect TOKEN    decide after a shared restart
   mergesync restore [--revision N] [--temp | --to DIR]
+  mergesync save SOURCE DEST [--once] [--dry-run]
   mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
@@ -108,6 +109,7 @@ struct Args<'a> {
     branches: Vec<&'a str>,
     revision: Option<usize>,
     temp: bool,
+    once: bool,
     to: Option<&'a Path>,
     reviewed: Option<&'a str>,
     json: Option<bool>,
@@ -155,7 +157,8 @@ impl<'a> Args<'a> {
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
-                "--dry-run" if cmd == "remote" && !a.dry_run => a.dry_run = true,
+                "--once" if cmd == "save" && !a.once => a.once = true,
+                "--dry-run" if matches!(cmd, "remote" | "save") && !a.dry_run => a.dry_run = true,
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
@@ -204,6 +207,12 @@ fn project_command(
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("save", [source, dst]) => {
+            let report = profile
+                .save_once(Path::new(source), Path::new(dst), args.dry_run)
+                .map_err(failure)?;
+            print_value(&report, as_json);
+        }
         ("add" | "remove", [_, ..]) => {
             profile.edit_roots(words, cmd == "add").map_err(failure)?;
             print_value(&json!(profile.roots), as_json);
@@ -325,7 +334,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             return Ok(());
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
-        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" => {}
+        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;

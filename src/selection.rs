@@ -107,7 +107,15 @@ pub(crate) fn validate_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
+pub(crate) const SAVE_MARKER: &str = ".mergesync-save";
+
 fn reject_checkout(dir: &Path) -> Result<(), Error> {
+    // Fail closed rather than treating a newly marked directory as deleted.
+    match fs::symlink_metadata(dir.join(SAVE_MARKER)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+        Ok(_) => return Err(Error::UnsafePath),
+    }
     match fs::symlink_metadata(dir.join(".git")) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.into()),
