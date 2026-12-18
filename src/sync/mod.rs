@@ -256,7 +256,7 @@ impl Client<'_> {
         Ok(changes)
     }
 
-    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+    fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
         let journal = self.local_journal()?;
         let store = Store {
             path: self.target,
@@ -267,7 +267,16 @@ impl Client<'_> {
             generation.require(&journal.generation, &history)?;
             journal.check(&history)?;
         }
-        store.verify(&generation, &history)?;
+        Ok((generation, history))
+    }
+
+    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+        let (generation, history) = self.checked_timeline()?;
+        Store {
+            path: self.target,
+            id: self.id,
+        }
+        .verify(&generation, &history)?;
         Ok(history
             .into_iter()
             .rev()

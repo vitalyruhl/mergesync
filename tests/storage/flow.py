@@ -169,6 +169,7 @@ def phase(name, root, share, smb):
         before = hashes(old)
         if smb:
             command("config", "set", "require_UAC", "true", tty=True)
+            command("restore", "--temp", error="AUTHORIZATION_REQUIRED")
         token = review("switch", new)
         if smb:
             cutover("switch", new, token, error="AUTHORIZATION_REQUIRED")
@@ -184,6 +185,11 @@ def phase(name, root, share, smb):
         command("pull")
     elif name == "advance":
         os.chdir(work)
+        review_dir = root / "inspection"
+        report = json.loads(command("restore", "--to", review_dir, "--revision", "1", "--json"))
+        check(Path(report["path"]) == review_dir and (review_dir / DATA).read_bytes() == b"first",
+              "historical inspection")
+        check(data.read_bytes() == b"second", "inspection changed the active client")
         command("pull")
         check(data.read_bytes() == b"third", "missed peer write")
         data.write_bytes(b"winner")

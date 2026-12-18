@@ -26,7 +26,8 @@ In a configured project or subdirectory:
   mergesync push [NAME] | sync | pull
   mergesync init --dangerous-reinit    DELETE shared revisions, keep local files
   mergesync pull|sync|push --force --expect TOKEN    decide after a shared restart
-  mergesync restore [--revision N] | resolve --reviewed COMMIT
+  mergesync restore [--revision N] [--temp | --to DIR]
+  mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
 Explicit mode:
@@ -40,7 +41,8 @@ Add --short or --json for output. Use --init on remote add to initialize an empt
 init --force rechecks a clean local client from zero and keeps unspecified settings.
 It never clears shared history or changes another client.
 Configured push and sync reconcile both ways. Only push --remote ... --branch ... runs Git push.
-Pull receives only on a clean client. Restore requires a fresh client.
+Pull receives only on a clean client. Plain restore requires a fresh client.
+Use --temp or --to DIR to inspect a separate copy. Remove the folder manually.
 Use a project .syncignore, project-relative --root names and local paths for state.";
 
 fn display(status: Status, as_json: bool) {
@@ -105,6 +107,8 @@ struct Args<'a> {
     remote: Option<&'a str>,
     branches: Vec<&'a str>,
     revision: Option<usize>,
+    temp: bool,
+    to: Option<&'a Path>,
     reviewed: Option<&'a str>,
     json: Option<bool>,
     create: bool,
@@ -139,6 +143,10 @@ impl<'a> Args<'a> {
                 "--target" if a.target.is_none() => a.target = Some(Path::new(value()?)),
                 "--remote" if cmd == "push" && a.remote.is_none() => a.remote = Some(value()?),
                 "--branch" if cmd == "push" => a.branches.push(value()?),
+                "--temp" if cmd == "restore" && !a.temp && a.to.is_none() => a.temp = true,
+                "--to" if cmd == "restore" && !a.temp && a.to.is_none() => {
+                    a.to = Some(Path::new(value()?))
+                }
                 "--revision" if cmd == "restore" && a.revision.is_none() => {
                     a.revision = Some(value()?.parse().map_err(|_| USAGE)?)
                 }
@@ -415,6 +423,21 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Ok(());
     }
     let configured = !a.explicit();
+    if a.temp || a.to.is_some() {
+        if !configured || !a.words.is_empty() {
+            return Err(USAGE);
+        }
+        let profile = Profile::load().map_err(failure)?;
+        let report = profile
+            .inspect_revision(a.revision, a.to)
+            .map_err(failure)?;
+        if a.json.unwrap_or(profile.format == "json") {
+            println!("{}", json!(report));
+        } else {
+            println!("{}", report.path.display());
+        }
+        return Ok(());
+    }
     let mut profile = if configured {
         Some(Profile::load().map_err(failure)?)
     } else {
