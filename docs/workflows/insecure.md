@@ -78,6 +78,28 @@ Both files should now exist on A. Expect `UP_TO_DATE`, revision 2 and zero pendi
 
 Choose each directory once with `mergesync add`. A new matching file in a nested directory appears automatically. When a regular pull reports `LOCAL_CHANGES`, review `mergesync diff` and use `mergesync sync` to reconcile independent edits. [Understand the effects on Git-tracked files](../settings.md#local-profile) before propagating deletions.
 
+## Switch to a copied archive
+
+Available in development builds from 0.1.8. Pause writers on both archives. Keep the original accessible for verification and retries. The destination must already contain a verified copy of the active history on a separate writable path. It may have newer revisions that extend the entire original history. Use trusted storage. Checksums cannot authenticate unsigned data.
+
+From a configured client with at least one applied revision, finish any pending transfers, conflicts, rechecks or interrupted applies. Check that the selected files match the applied snapshot. Run the preview on each client separately.
+
+```sh
+mergesync remote switch origin "NEW_PATH" --dry-run --json
+```
+
+Review the two absolute paths, project, scope, generation, applied revision, both archive revisions and history digests. The preview reads both archives and checks directory access without writing a probe. Filesystem permissions and free space can still change. Replace `TOKEN` with that client's full `expect` value.
+
+```sh
+mergesync remote switch origin "NEW_PATH" --expect TOKEN
+mergesync remote list
+mergesync status
+```
+
+The CLI changes the local binding only. It retains the previous profile and journal in `switch-TOKEN.json` in the private state directory. A [protected profile](../permissions.md) requires OS approval. Review any newer revisions before running `mergesync sync`, which can apply deletions. Restart any running MCP server.
+
+If interrupted with `SWITCH_PENDING`, keep writers paused and repeat the same confirmation with the same path and token. The CLI checks the saved evidence and the current binding before finishing. If the evidence changed, preserve both archives and the client state for review. Never delete the pending record to bypass a refusal. If no switch is pending, repeat the preview after resolving the change.
+
 ## Explicit paths and recovery
 
 For scripting, start with a **separate** disposable layout. This example initializes its own exchange.

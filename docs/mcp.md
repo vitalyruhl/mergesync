@@ -13,6 +13,8 @@ Development builds from 0.1.3 include an optional stdio server. The CLI works in
 
 ## Tools
 
+Only the CLI can preview, confirm or resume an archive switch. If a transfer reports `SWITCH_PENDING`, have the operator [finish the switch](workflows/insecure.md#switch-to-a-copied-archive) in the CLI and restart the server with the updated profile.
+
 Each tool takes an empty arguments object `{}`. The server accepts one JSON-RPC message per line. Requests and tool results are each limited to 64 KiB. Successful results include JSON text and structured data.
 
 | Tool | Effect |

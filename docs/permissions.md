@@ -16,6 +16,8 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `init` | Allowed | Allowed | Approval | Blocked |
 | `add`, `remove` | Allowed | Allowed | Approval | Blocked |
 | `remote add`, `remote remove` | Allowed | Allowed | Approval | Blocked |
+| `remote switch --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `remote switch --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
 | `config set` for ordinary settings | Allowed | Allowed | Approval | Blocked |
 | `restore` into a fresh client | Allowed | Allowed | Approval | Blocked |
 | `resolve --reviewed` | Allowed | Blocked | Approval | Blocked |
