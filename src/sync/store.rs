@@ -12,7 +12,7 @@ use std::{
     path::Path,
 };
 
-const MARKER: &str = "mergesync.json";
+pub(super) const MARKER: &str = "mergesync.json";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +20,8 @@ struct Marker {
     schema: u32,
     mode: String,
     project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lineage: Option<String>,
 }
 
 impl Marker {
@@ -28,6 +30,7 @@ impl Marker {
             schema: 1,
             mode: MODE.into(),
             project: id.into(),
+            lineage: None,
         }
     }
 }
@@ -43,17 +46,42 @@ pub(super) fn encode<T: Serialize>(obj: &T) -> Result<Vec<u8>> {
 }
 
 pub(super) fn save(path: &Path, bytes: &[u8], replace: bool) -> Result<bool> {
-    let mut file = tempfile::Builder::new()
+    save_inner(path, bytes, replace, None)
+}
+
+fn save_inner(
+    path: &Path,
+    bytes: &[u8],
+    replace: bool,
+    owner: Option<(&Path, &str)>,
+) -> Result<bool> {
+    let mut builder = tempfile::Builder::new();
+    if owner.is_some() {
+        builder.rand_bytes(super::upload::TOKEN_LEN);
+    }
+    let mut file = builder
         .prefix(".upload-")
         .suffix(".tmp")
         .tempfile_in(path.parent().ok_or(INVALID)?)?;
+    let locked = owner.filter(|_| file.as_file().try_lock().is_ok());
+    let receipt =
+        locked.and_then(|(state, id)| super::upload::record(state, id, &file, bytes).ok());
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
+    if locked.is_some() {
+        // A published file must immediately be readable by other clients.
+        file.as_file().unlock()?;
+    }
     let result = if replace {
         file.persist(path)
     } else {
         file.persist_noclobber(path)
     };
+    if result.is_ok()
+        && let Some(local) = receipt
+    {
+        let _ = fs::remove_file(local);
+    }
     match result {
         Err(err) if !replace && err.error.kind() == io::ErrorKind::AlreadyExists => {
             return Ok(false);
@@ -90,6 +118,11 @@ pub(super) struct Revision {
     pub source: String,
     pub bundle_sha256: String,
     pub events: Vec<super::push::Event>,
+    // Omit both fields for schema 1 so existing journal receipts stay byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub(super) struct Store<'a> {
@@ -103,6 +136,8 @@ pub(super) struct Store<'a> {
 pub(super) struct Generation {
     pub slot: usize,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -125,7 +160,7 @@ impl Generation {
         if self == expected {
             return Ok(());
         }
-        if self.slot <= expected.slot {
+        if self.lineage != expected.lineage || self.slot <= expected.slot {
             return fail("DIVERGED_HISTORY");
         }
         Err(Error::Reinitialized {
@@ -143,30 +178,54 @@ impl Generation {
     }
 }
 
+pub(super) struct Archive {
+    pub objects: std::collections::BTreeMap<String, String>,
+    pub generations: Vec<(Generation, Vec<Revision>)>,
+}
+
 impl Store<'_> {
     pub fn init(&self) -> Result<()> {
+        self.initialize(None)
+    }
+
+    pub fn initialize(&self, lineage: Option<String>) -> Result<()> {
         directory(self.path)?;
         if fs::read_dir(self.path)?.next().is_some() {
             return fail("TARGET_NOT_EMPTY");
         }
-        if !save(
-            &self.path.join(MARKER),
-            &encode(&Marker::new(self.id))?,
-            false,
-        )? {
+        let mut marker = Marker::new(self.id);
+        if lineage.is_some() {
+            marker.schema = 2;
+            marker.lineage = lineage;
+        }
+        if !save(&self.path.join(MARKER), &encode(&marker)?, false)? {
             return fail("TARGET_EXISTS");
         }
         Ok(())
     }
 
     pub fn check(&self) -> Result<()> {
+        self.lineage().map(|_| ())
+    }
+
+    fn lineage(&self) -> Result<Option<String>> {
         directory(self.path)?;
         let marker: Marker =
             serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
-        if marker != Marker::new(self.id) {
+        if marker == Marker::new(self.id) {
+            return Ok(None);
+        }
+        if marker.schema != 2
+            || marker.project != self.id
+            || marker.mode != MODE
+            || !marker
+                .lineage
+                .as_ref()
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
             return fail("WRONG_TARGET");
         }
-        Ok(())
+        Ok(marker.lineage)
     }
 
     fn bundle(&self, generation: &Generation, item: &Revision) -> Result<Vec<u8>> {
@@ -177,15 +236,16 @@ impl Store<'_> {
         Ok(bytes)
     }
 
-    pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
-        self.check()?;
+    fn manifests(&self) -> Result<Vec<std::path::PathBuf>> {
         let mut paths = Vec::new();
         for entry in fs::read_dir(self.path)? {
             let item = entry?;
             let name = item.file_name();
             let name = name.to_str().ok_or(INVALID)?;
-            if name == MARKER
-                || name.ends_with(".bundle")
+            if matches!(
+                name,
+                MARKER | "client.lock" | "credentials.txt" | "journal.json"
+            ) || name.ends_with(".bundle")
                 || (name.starts_with(".upload-") && name.ends_with(".tmp"))
             {
                 continue;
@@ -196,7 +256,15 @@ impl Store<'_> {
             paths.push(item.path());
         }
         paths.sort();
-        let mut generation = Generation::default();
+        Ok(paths)
+    }
+
+    pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
+        let mut generation = Generation {
+            lineage: self.lineage()?,
+            ..Generation::default()
+        };
+        let paths = self.manifests()?;
         let mut current = Vec::new();
         for path in paths.iter().rev() {
             let bytes = read(path)?;
@@ -214,6 +282,7 @@ impl Store<'_> {
                 generation = Generation {
                     slot: reset.slot,
                     id: digest(&bytes),
+                    lineage: generation.lineage,
                 };
                 break;
             }
@@ -222,11 +291,23 @@ impl Store<'_> {
                 serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
             ));
         }
+        let history = self.validate_chain(scope, &generation, current.into_iter().rev())?;
+        Ok((generation, history))
+    }
+
+    fn validate_chain<'a>(
+        &self,
+        scope: &str,
+        generation: &Generation,
+        items: impl Iterator<Item = (&'a std::path::PathBuf, Revision)>,
+    ) -> Result<Vec<Revision>> {
         let mut history: Vec<Revision> = Vec::new();
-        for (index, (path, item)) in current.into_iter().rev().enumerate() {
+        for (index, (path, item)) in items.enumerate() {
             let slot = generation.slot.checked_add(index + 1).ok_or(INVALID)?;
-            if item.schema != 1
-                || item.project != self.id
+            if !matches!(
+                (item.schema, item.captured_at, item.published_at),
+                (1, None, None) | (2, Some(_), Some(_))
+            ) || item.project != self.id
                 || item.mode != MODE
                 || item.revision != index + 1
                 || *path != self.path.join(format!("{slot:016}.json"))
@@ -243,7 +324,85 @@ impl Store<'_> {
             }
             history.push(item);
         }
-        Ok((generation, history))
+        Ok(history)
+    }
+
+    /// Inventory only committed objects. A destructive restart may have
+    /// retired a whole generation. A partial retained chain is never enough.
+    pub fn inventory(&self, scope: &str) -> Result<Archive> {
+        let lineage = self.lineage()?;
+        let paths = self.manifests()?;
+        let mut objects = std::collections::BTreeMap::new();
+        objects.insert(MARKER.to_owned(), digest(&read(&self.path.join(MARKER))?));
+        let mut generations = Vec::new();
+        let mut generation = Generation {
+            lineage: lineage.clone(),
+            ..Generation::default()
+        };
+        let mut current = Vec::new();
+        let mut finish = |generation: &Generation,
+                          items: Vec<(&std::path::PathBuf, Revision)>|
+         -> Result<Vec<Revision>> {
+            let history = self.validate_chain(scope, generation, items.into_iter())?;
+            for item in &history {
+                self.bundle(generation, item)?;
+                objects.insert(
+                    generation.bundle_name(&item.bundle_sha256),
+                    item.bundle_sha256.clone(),
+                );
+            }
+            Ok(history)
+        };
+        let mut manifests = Vec::new();
+        for path in &paths {
+            let bytes = read(path)?;
+            let hash = digest(&bytes);
+            manifests.push((
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or(INVALID)?
+                    .to_string(),
+                hash.clone(),
+            ));
+            if let Ok(reset) = serde_json::from_slice::<Reset>(&bytes) {
+                let history = finish(&generation, std::mem::take(&mut current))?;
+                if reset.reset_schema != 1
+                    || reset.project != self.id
+                    || reset.scope != scope
+                    || reset.slot <= generation.slot
+                    || reset.nonce.is_empty()
+                    || reset.previous_receipt.len() != 64
+                    || !reset
+                        .previous_receipt
+                        .bytes()
+                        .all(|c| c.is_ascii_hexdigit())
+                    || *path != self.path.join(format!("{:016}.json", reset.slot))
+                    || ((!history.is_empty() || reset.slot == generation.slot + 1)
+                        && (reset.slot != generation.slot + history.len() + 1
+                            || reset.previous_receipt != super::receipt(&history)?))
+                {
+                    return Err(INVALID);
+                }
+                generations.push((generation, history));
+                generation = Generation {
+                    slot: reset.slot,
+                    id: hash,
+                    lineage: lineage.clone(),
+                };
+            } else {
+                current.push((
+                    path,
+                    serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
+                ));
+            }
+        }
+        let history = finish(&generation, current)?;
+        generations.push((generation, history));
+        objects.extend(manifests);
+        Ok(Archive {
+            objects,
+            generations,
+        })
     }
 
     pub fn history(&self, scope: &str, expected: &Generation) -> Result<Vec<Revision>> {
@@ -295,6 +454,7 @@ impl Store<'_> {
         Ok(Generation {
             slot,
             id: digest(&bytes),
+            lineage: old.lineage.clone(),
         })
     }
 
@@ -327,17 +487,24 @@ impl Store<'_> {
         repo: &Repository,
         item: &mut Revision,
     ) -> Result<bool> {
-        self.check()?;
+        if self.lineage()? != generation.lineage {
+            return fail("DIVERGED_HISTORY");
+        }
+        item.captured_at = Some(repo.capture_time(&item.source)?);
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
+        let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
-        if !save(&path, &bytes, false)? && self.bundle(generation, item)? != bytes {
+        if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {
             return Err(INVALID);
         }
-        self.check()?;
+        if self.lineage()? != generation.lineage {
+            return fail("DIVERGED_HISTORY");
+        }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
         let path = self.path.join(format!("{slot:016}.json"));
-        if !save(&path, &encode(item)?, false)? {
+        item.published_at = Some(chrono::Utc::now());
+        if !save_inner(&path, &encode(item)?, false, owner)? {
             return Ok(false);
         }
         self.bundle(generation, item)?;

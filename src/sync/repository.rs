@@ -110,6 +110,20 @@ impl Repository<'_> {
         Ok(commit)
     }
 
+    // The source is the offline snapshot, even when publication produced a merge commit.
+    pub fn capture_time(&self, source: &str) -> Result<chrono::DateTime<chrono::Utc>> {
+        if !valid_oid(source) {
+            return Err(INVALID);
+        }
+        let output = self.git(&["show", "-s", "--format=%ct", source], &[])?;
+        let seconds = std::str::from_utf8(&output)
+            .map_err(|_| INVALID)?
+            .trim()
+            .parse()
+            .map_err(|_| INVALID)?;
+        chrono::DateTime::from_timestamp(seconds, 0).ok_or(INVALID)
+    }
+
     pub fn load(&self, commit: &str, id: &str) -> Result<Files> {
         if !valid_oid(commit) {
             return Err(INVALID);

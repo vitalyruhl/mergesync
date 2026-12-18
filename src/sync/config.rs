@@ -1,9 +1,18 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
-use super::approval;
+mod inspection;
+mod migrate;
+mod reseed;
+mod saves;
+pub use saves::SaveOutcome;
+mod switch;
+pub(super) use inspection::history_scratch;
+pub use inspection::{Inspection, RevisionDetail};
+pub use switch::SwitchReport;
+
 use super::{
-    Client, Error, Journal, Result, Store, digest, fail, read, save, separate, target_path,
-    validate_id,
+    Client, Error, Journal, Result, Store, approval, digest, fail, read, save, separate,
+    target_path, validate_id,
 };
 use crate::{selection, status_with_rules};
 use serde::{Deserialize, Serialize};
@@ -12,14 +21,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Remote {
     pub name: String,
     pub target: PathBuf,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     schema: u32,
@@ -29,6 +38,8 @@ pub struct Profile {
     pub state: PathBuf,
     pub rules: Option<PathBuf>,
     pub remote: Option<Remote>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    saves: Vec<saves::SaveRule>,
     pub format: String,
     #[serde(default, rename = "require_UAC")]
     pub require_uac: bool,
@@ -84,6 +95,19 @@ fn marker(dir: &Path, name: &str) -> Result<bool> {
     }
 }
 
+pub(super) fn check_cutover(state: &Path) -> Result<()> {
+    if marker(state, "reseed.pending")? {
+        return fail("RESEED_PENDING");
+    }
+    if marker(state, "migrate.pending")? {
+        return fail("MIGRATION_PENDING");
+    }
+    if marker(state, "switch.pending")? {
+        return fail("SWITCH_PENDING");
+    }
+    Ok(())
+}
+
 fn discover(explicit: Option<&Path>, initializing: bool) -> Result<(PathBuf, PathBuf)> {
     let base = home()?;
     let cwd = selection::project_directory(explicit.unwrap_or(Path::new(".")))?;
@@ -131,7 +155,7 @@ impl Profile {
             let mut profile = Self::read_profile(project, file)?;
             approval::authorize(&profile, "init --force")?;
             let previous = selection::project_directory(&profile.state)?;
-            let _lock = super::lock_client(&previous)?;
+            let _lock = profile.lock_settings()?;
             let client = profile.client_for(&previous);
             let mut journal = client.local_journal()?;
             if let Some(j) = &journal {
@@ -214,6 +238,7 @@ impl Profile {
             roots: roots.iter().map(|s| s.to_string()).collect(),
             rules: rules.map(std::path::absolute).transpose()?,
             remote: None,
+            saves: Vec::new(),
             format: "short".into(),
             require_uac: mode == InitMode::Protected,
             policy_hash: None,
@@ -302,6 +327,18 @@ impl Profile {
         &self.file
     }
 
+    // Serialize configuration edits with switch and reject a profile loaded
+    // before another process committed a new binding.
+    fn lock_settings(&self) -> Result<fs::File> {
+        let state = selection::project_directory(&self.state)?;
+        let lock = super::lock_client(&state)?;
+        check_cutover(&state)?;
+        if Self::read_profile(self.project.clone(), self.file.clone())? != *self {
+            return fail("PROFILE_CHANGED");
+        }
+        Ok(lock)
+    }
+
     fn persist(&self, replace: bool) -> Result<()> {
         if self.require_uac {
             return approval::protect(self, "update protected profile");
@@ -353,6 +390,7 @@ impl Profile {
     }
 
     pub fn edit_roots(&mut self, dirs: &[&str], add: bool) -> Result<()> {
+        let _lock = self.lock_settings()?;
         for dir in dirs {
             let path = selection::project_directory(Path::new(dir))?;
             let relative = path
@@ -415,6 +453,7 @@ impl Profile {
     }
 
     pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
+        let _lock = self.lock_settings()?;
         if create && self.require_uac {
             // Validate and approve the binding before touching shared storage.
             let target = target_path(path, &self.id)?;
@@ -431,6 +470,7 @@ impl Profile {
     }
 
     pub fn remove_remote(&mut self, name: &str) -> Result<()> {
+        let _lock = self.lock_settings()?;
         self.client(Some(name))?;
         self.remote = None;
         self.persist(true)
@@ -446,6 +486,7 @@ impl Profile {
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        let _lock = self.lock_settings()?;
         match key {
             "require_UAC" => {
                 let enabled = value

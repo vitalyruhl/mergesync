@@ -34,6 +34,9 @@ impl Client<'_> {
                 "SHARED_REINITIALIZED"
             }
             Action::Adopt(decision, expected) => {
+                if generation.lineage != journal.generation.lineage {
+                    return fail("DIVERGED_HISTORY");
+                }
                 if generation.slot <= journal.generation.slot {
                     return fail("NO_NEW_GENERATION");
                 }
@@ -83,7 +86,9 @@ impl Client<'_> {
                         self.id,
                     )?;
                     let mut item = Revision {
-                        schema: 1,
+                        schema: 2,
+                        captured_at: None,
+                        published_at: None,
                         mode: MODE.into(),
                         project: self.id.into(),
                         scope: journal.scope.clone(),
@@ -135,6 +140,7 @@ impl Client<'_> {
             local_changed: matches!(action, Action::Restart) && !live.is_empty(),
             product_push: None,
             missed_capture: false,
+            saves: Vec::new(),
         })
     }
 }

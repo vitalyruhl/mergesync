@@ -15,15 +15,25 @@ Project setup:
   mergesync init [--force | --require-uac] [--id ID] [--project PATH] [--state LOCAL_DIR] [--root DIR]... [--rules JSON_FILE]
   mergesync add DIR... | remove DIR... | list
   mergesync remote add NAME PATH [--init] | remote list | remote test NAME | remote remove NAME
+  mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
+  mergesync remote migrate NAME NEW_PATH (--dry-run | --expect TOKEN)
+  mergesync remote reseed NAME NEW_PATH (--dry-run | --dangerous-reseed --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
   mergesync config set require_UAC true|false    requires the installed approval helper
 
 In a configured project or subdirectory:
-  mergesync status | diff | log | history | doctor
+  mergesync status | diff | doctor
+  mergesync history | log [--since DATE] [--until DATE] [--limit N] [--local]
+      [--last 2 weeks | --last 3h] [--time-field captured_at|published_at]
+  mergesync history --revision N | --compare FROM TO
+Dates are UTC days or RFC 3339 instants. --last replaces both bounds.
   mergesync push [NAME] | sync | pull
   mergesync init --dangerous-reinit    DELETE shared revisions, keep local files
   mergesync pull|sync|push --force --expect TOKEN    decide after a shared restart
-  mergesync restore [--revision N] | resolve --reviewed COMMIT
+  mergesync restore [--revision N] [--temp | --to DIR]
+  mergesync save SOURCE DEST [--once | --always] [--dry-run]
+  mergesync save list | save test ID | save run ID | save remove ID
+  mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
 Explicit mode:
@@ -37,7 +47,8 @@ Add --short or --json for output. Use --init on remote add to initialize an empt
 init --force rechecks a clean local client from zero and keeps unspecified settings.
 It never clears shared history or changes another client.
 Configured push and sync reconcile both ways. Only push --remote ... --branch ... runs Git push.
-Pull receives only on a clean client. Restore requires a fresh client.
+Pull receives only on a clean client. Plain restore requires a fresh client.
+Use --temp or --to DIR to inspect a separate copy. Remove the folder manually.
 Use a project .syncignore, project-relative --root names and local paths for state.";
 
 fn display(status: Status, as_json: bool) {
@@ -102,9 +113,18 @@ struct Args<'a> {
     remote: Option<&'a str>,
     branches: Vec<&'a str>,
     revision: Option<usize>,
+    compare: Option<(usize, usize)>,
+    query: sync::HistoryQuery,
+    local: bool,
+    temp: bool,
+    once: bool,
+    always: bool,
+    to: Option<&'a Path>,
     reviewed: Option<&'a str>,
     json: Option<bool>,
     create: bool,
+    dry_run: bool,
+    reseed: bool,
     force: bool,
     dangerous: bool,
     protected: bool,
@@ -114,6 +134,8 @@ struct Args<'a> {
 impl<'a> Args<'a> {
     fn parse(cmd: &str, rest: &'a [String]) -> Result<Self, Failure> {
         let mut a = Self::default();
+        let history = matches!(cmd, "history" | "log");
+        let mut time_field = false;
         let mut flags = rest.iter().map(String::as_str);
         while let Some(flag) = flags.next() {
             let mut value = || {
@@ -134,7 +156,47 @@ impl<'a> Args<'a> {
                 "--target" if a.target.is_none() => a.target = Some(Path::new(value()?)),
                 "--remote" if cmd == "push" && a.remote.is_none() => a.remote = Some(value()?),
                 "--branch" if cmd == "push" => a.branches.push(value()?),
-                "--revision" if cmd == "restore" && a.revision.is_none() => {
+                "--temp" if cmd == "restore" && !a.temp && a.to.is_none() => a.temp = true,
+                "--to" if cmd == "restore" && !a.temp && a.to.is_none() => {
+                    a.to = Some(Path::new(value()?))
+                }
+                "--since" if history && a.query.since.is_none() => {
+                    a.query.since = Some(value()?.into())
+                }
+                "--until" if history && a.query.until.is_none() => {
+                    a.query.until = Some(value()?.into())
+                }
+                "--limit" if history && a.query.limit.is_none() => {
+                    a.query.limit = Some(value()?.parse().map_err(|_| USAGE)?)
+                }
+                "--last" if history && a.query.last.is_none() => {
+                    let n = value()?;
+                    a.query.last = Some(if n.bytes().all(|b| b.is_ascii_digit()) {
+                        format!("{n} {}", value()?)
+                    } else {
+                        n.to_owned()
+                    });
+                }
+                "--local" if history && !a.local => a.local = true,
+                "--time-field" if history && !time_field => {
+                    time_field = true;
+                    a.query.time_field = match value()? {
+                        "published_at" => sync::TimeField::PublishedAt,
+                        "captured_at" => sync::TimeField::CapturedAt,
+                        _ => return Err(USAGE),
+                    };
+                }
+                "--compare" if history && a.compare.is_none() && a.revision.is_none() => {
+                    a.compare = Some((
+                        value()?.parse().map_err(|_| USAGE)?,
+                        value()?.parse().map_err(|_| USAGE)?,
+                    ));
+                }
+                "--revision"
+                    if (cmd == "restore" || history)
+                        && a.revision.is_none()
+                        && a.compare.is_none() =>
+                {
                     a.revision = Some(value()?.parse().map_err(|_| USAGE)?)
                 }
                 "--reviewed" if cmd == "resolve" && a.reviewed.is_none() => {
@@ -142,16 +204,28 @@ impl<'a> Args<'a> {
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
+                "--once" if cmd == "save" && !a.once && !a.always => a.once = true,
+                "--always" if cmd == "save" && !a.once && !a.always => a.always = true,
+                "--dry-run" if matches!(cmd, "remote" | "save") && !a.dry_run => a.dry_run = true,
+                "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
                 }
                 "--dangerous-reinit" if cmd == "init" && !a.dangerous => a.dangerous = true,
-                "--expect" if matches!(cmd, "pull" | "push" | "sync") && a.expect.is_none() => {
+                "--expect"
+                    if matches!(cmd, "pull" | "push" | "sync" | "remote") && a.expect.is_none() =>
+                {
                     a.expect = Some(value()?)
                 }
                 word if !word.is_empty() && !word.starts_with('-') => a.words.push(word),
                 _ => return Err(USAGE),
             }
+        }
+        if history
+            && (a.revision.is_some() || a.compare.is_some())
+            && (a.local || time_field || a.query != sync::HistoryQuery::default())
+        {
+            return Err(USAGE);
         }
         Ok(a)
     }
@@ -187,6 +261,32 @@ fn project_command(
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("save", ["list"]) if !args.once && !args.always && !args.dry_run => {
+            print_value(&profile.list_saves(), as_json);
+        }
+        ("save", [op @ ("test" | "run" | "remove"), id]) => {
+            if args.once || args.always || args.dry_run {
+                return Err(USAGE);
+            }
+            if *op == "remove" {
+                profile.remove_save(id).map_err(failure)?;
+                print_value(&json!({"removed":id}), as_json);
+            } else {
+                print_value(
+                    &profile.run_save(id, *op == "test").map_err(failure)?,
+                    as_json,
+                );
+            }
+        }
+        ("save", [source, dst]) => {
+            let report = if args.always {
+                profile.register_save(Path::new(source), Path::new(dst), args.dry_run)
+            } else {
+                profile.save_once(Path::new(source), Path::new(dst), args.dry_run)
+            }
+            .map_err(failure)?;
+            print_value(&report, as_json);
+        }
         ("add" | "remove", [_, ..]) => {
             profile.edit_roots(words, cmd == "add").map_err(failure)?;
             print_value(&json!(profile.roots), as_json);
@@ -199,6 +299,24 @@ fn project_command(
                     println!("{item}");
                 }
             }
+        }
+        ("remote", ["reseed", name, path]) => {
+            let report = profile
+                .reseed_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&report, as_json);
+        }
+        ("remote", ["migrate", name, path]) => {
+            let report = profile
+                .migrate_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&report, as_json);
+        }
+        ("remote", ["switch", name, path]) => {
+            let report = profile
+                .switch_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&json!(report), as_json);
         }
         ("remote", ["add", name, path]) => {
             profile
@@ -259,16 +377,49 @@ fn project_command(
             }
         }
         ("log" | "history", []) => {
+            if let Some((from, to)) = args
+                .compare
+                .map(|(a, b)| (Some(a), b))
+                .or_else(|| args.revision.map(|n| (None, n)))
+            {
+                let detail = profile.revision_detail(to, from).map_err(failure)?;
+                print_value(&json!(detail), as_json);
+                return Ok(());
+            }
             let log = profile
                 .client(None)
                 .map_err(failure)?
-                .history()
+                .query_history(&args.query)
                 .map_err(failure)?;
+            let display = |t: chrono::DateTime<chrono::Utc>| {
+                if args.local {
+                    t.with_timezone(&chrono::Local).to_rfc3339()
+                } else {
+                    t.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+                }
+            };
             if as_json {
-                println!("{}", json!(log));
+                let mut out = json!(log);
+                if args.local {
+                    for (i, e) in log.iter().enumerate() {
+                        out[i]["captured_at"] = json!(display(e.captured_at));
+                        out[i]["published_at"] = json!(e.published_at.map(display));
+                    }
+                }
+                println!("{out}");
             } else {
                 for entry in log {
-                    println!("{} {:.12} {}", entry.revision, entry.commit, entry.mode);
+                    println!(
+                        "{} {:.12} {} captured_at={} published_at={}",
+                        entry.revision,
+                        entry.commit,
+                        entry.mode,
+                        display(entry.captured_at),
+                        entry
+                            .published_at
+                            .map(display)
+                            .unwrap_or_else(|| "unknown".into())
+                    );
                 }
             }
         }
@@ -290,7 +441,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             return Ok(());
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
-        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" => {}
+        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -301,7 +452,16 @@ fn run(args: &[String]) -> Result<(), Failure> {
     if a.dangerous && (a.explicit() || !a.words.is_empty() || a.force) {
         return Err(USAGE);
     }
-    if cmd != "init"
+    if cmd == "remote" {
+        let recovery = matches!(a.words.as_slice(), ["reseed", _, _]);
+        if a.reseed != (recovery && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+        let cutover = recovery || matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
+        if cutover != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+    } else if cmd != "init"
         && (a.force || a.expect.is_some())
         && (!a.force
             || a.expect.is_none()
@@ -379,6 +539,21 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Ok(());
     }
     let configured = !a.explicit();
+    if a.temp || a.to.is_some() {
+        if !configured || !a.words.is_empty() {
+            return Err(USAGE);
+        }
+        let profile = Profile::load().map_err(failure)?;
+        let report = profile
+            .inspect_revision(a.revision, a.to)
+            .map_err(failure)?;
+        if a.json.unwrap_or(profile.format == "json") {
+            println!("{}", json!(report));
+        } else {
+            println!("{}", report.path.display());
+        }
+        return Ok(());
+    }
     let mut profile = if configured {
         Some(Profile::load().map_err(failure)?)
     } else {
@@ -445,7 +620,12 @@ fn run(args: &[String]) -> Result<(), Failure> {
         },
         _ => return Err(USAGE),
     };
-    let r = client.execute(action).map_err(failure)?;
+    let r = if configured {
+        client.execute_configured(action)
+    } else {
+        client.execute(action)
+    }
+    .map_err(failure)?;
     if as_json {
         println!("{}", json!(r));
     } else {
@@ -461,6 +641,14 @@ fn run(args: &[String]) -> Result<(), Failure> {
             r.missed_capture,
             r.conflict.as_deref().unwrap_or("-")
         );
+        for save in &r.saves {
+            println!(
+                "save {} {} {}",
+                save.id,
+                save.status,
+                save.error.unwrap_or("")
+            );
+        }
     }
     Ok(())
 }
@@ -483,6 +671,15 @@ fn main() -> ExitCode {
                 "TARGET_CHANGED" => {
                     eprintln!("Run mergesync status and review the new target before retrying.")
                 }
+                "SWITCH_PENDING" => eprintln!(
+                    "Repeat the original remote switch with its reviewed path and --expect token to finish recovery."
+                ),
+                "RESEED_PENDING" => eprintln!(
+                    "Preserve the retired state. If activation was interrupted, repeat the reviewed remote reseed with --dangerous-reseed and its --expect token."
+                ),
+                "MIGRATION_PENDING" => eprintln!(
+                    "Keep writers paused and resume the original remote migrate command with its --expect token."
+                ),
                 "SYNC_BEFORE_RESET" => eprintln!(
                     "Finish synchronization and review the latest revision before deleting shared history."
                 ),

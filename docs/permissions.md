@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Settings](settings.md) · [Restart and deletion](workflows/insecure.md#restart-and-deletion)
 
-**Experimental CLI support.** The approval path is implemented. Interactive Windows tests covered migration, fresh setup, cancellation, disabling protection and reactivation. Approval by a different account and native Ubuntu tests remain open. The MCP columns specify future behavior. See the [test matrix](status.md) before relying on enforcement.
+**Experimental CLI support.** Interactive Windows tests covered migration, fresh setup, cancellation, disabling protection and reactivation. An isolated Ubuntu test covered denial and a scoped passwordless sudo rule. Approval by a different Windows account and an interactive sudo password prompt remain open. The MCP columns define the maximum permissions. The [optional server](mcp.md) exposes a subset and starts with inspection only. See the [test matrix](status.md) before relying on enforcement.
 
 ## Command matrix
 
@@ -13,11 +13,25 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | `status`, `diff`, `log`, `history`, `doctor`, `list` | Allowed | Allowed | Allowed | Allowed |
 | `config get`, `config list`, `remote list`, `remote test` | Allowed | Allowed | Allowed | Allowed |
 | Ordinary configured `push`, `pull`, `sync` | Allowed | Allowed | Allowed | Allowed |
+| Automatic local saves within an allowed transfer, using registered rules only | Allowed | Allowed | Allowed | Allowed |
 | `init` | Allowed | Allowed | Approval | Blocked |
 | `add`, `remove` | Allowed | Allowed | Approval | Blocked |
 | `remote add`, `remote remove` | Allowed | Allowed | Approval | Blocked |
+| `remote switch --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `remote switch --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
+| `remote migrate --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `remote migrate --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
+| `remote reseed --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `remote reseed --dangerous-reseed --expect`, including recovery | Allowed | Blocked | Approval | Blocked |
 | `config set` for ordinary settings | Allowed | Allowed | Approval | Blocked |
 | `restore` into a fresh client | Allowed | Allowed | Approval | Blocked |
+| History details, comparisons and save summaries without destinations | Allowed | Allowed | Allowed | Allowed |
+| `restore --temp` and historical file content | Allowed | Only with `--allow-inspection` | Approval | Blocked |
+| `restore --to DIR` | Allowed | Blocked | Approval | Blocked |
+| `save --dry-run` | Allowed | Blocked | Allowed | Blocked |
+| `save` or `save --once` | Allowed | Blocked | Approval | Blocked |
+| `save list`, `save test ID` | Allowed | Blocked | Allowed | Blocked |
+| `save --always`, `save remove ID`, `save run ID` | Allowed | Blocked | Approval | Blocked |
 | `resolve --reviewed` | Allowed | Blocked | Approval | Blocked |
 | `init --force` | Allowed | Blocked | Approval | Blocked |
 | `init --dangerous-reinit` | Allowed | Blocked | Approval | Blocked |
@@ -25,6 +39,8 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | Enable or disable `require_UAC` | Approval | Blocked | Approval | Blocked |
 
 The ordinary `push` row covers MergeSync data only. The optional Git operation with `--remote` and `--branch` can publish product code. The CLI treats that as a separate CLI operation requiring approval when protection is enabled.
+
+Registering a rule authorizes future automatic writes to the selected destination without an additional prompt. Review the CLI preview before approving. Remove the rule to stop future writes.
 
 A normal synchronization can propagate a selected deletion, including deletion of a Git-tracked working file. The approval policy controls exceptional operations. It does not provide a backup or restrict other programs with direct access to the files or share.
 

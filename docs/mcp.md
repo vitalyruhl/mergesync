@@ -1,0 +1,43 @@
+# Optional MCP server
+
+[Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
+
+MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
+
+## Start a session
+
+1. Configure the selection and remote in the CLI and check `mergesync status` in the intended project. Use a separate profile on each machine.
+2. Use the optional executable from the [Windows ZIP or matching Debian package](installation.md), or build with `cargo build --locked --release --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
+3. Configure your MCP client to launch the absolute path to `mergesync-mcp` (on Windows, `mergesync-mcp.exe`) in the project directory under the same user and profile environment as the CLI. Start without arguments for inspection. No network listener, registration or background service is installed.
+4. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
+
+## Tools
+
+With `--allow-sync`, successful pull and sync calls also run [local save rules](workflows/insecure.md#recurring-local-saves) registered through the CLI. Review these destinations before allowing transfers. The server reports rule IDs, outcomes and error codes. It accepts no save commands or destination overrides. Inspect `saves` even on a successful transfer.
+
+Only the CLI can preview, confirm or resume an archive switch. If a transfer reports `SWITCH_PENDING`, have the operator [finish the switch](workflows/insecure.md#switch-to-a-copied-archive) in the CLI and restart the server with the updated profile.
+
+The same restriction applies to [migration](workflows/insecure.md#migrate-an-accessible-archive) and [offline recovery](workflows/insecure.md#recover-from-lost-storage). Leave a pending cutover to the operator. Joining a recovered archive requires a fresh client and the first pull or restore through the CLI.
+
+Pass `{}` unless a tool below specifies arguments. Unknown arguments are rejected. The server accepts one JSON-RPC message per line. Requests and tool results are each limited to 64 KiB. Successful results include JSON text and structured data.
+
+| Tool | Effect |
+| --- | --- |
+| `mergesync_status` | Report revision, local state, pending work and conflicts. |
+| `mergesync_diff` | List up to 100 selected path changes, with total and truncation flag. No file contents. |
+| `mergesync_history` | Optional `since`, `until`, `last`, `time_field` and `limit`. Returns `entries` and `truncated`. Defaults to 50 entries, maximum 100. |
+| `mergesync_revision` | Positive `revision`. File count and path changes from the preceding snapshot. |
+| `mergesync_compare` | Positive `from` and `to` revision numbers. Returns added, modified and deleted paths. |
+| `mergesync_saves` | Local rule IDs, relative sources, receipt status and latest recorded automatic result. No destination paths. |
+| `mergesync_read_file` | With `--allow-inspection`, supply `revision` and exact selected `path` such as `notes/plan.md`. UTF-8 text up to 24 KiB without NUL. |
+| `mergesync_inspect` | With `--allow-inspection`, supply `revision` to create a private temporary copy. Remove the reported folder manually. |
+| `mergesync_pull` | With `--allow-sync`, apply remote changes to a clean selection. Selected files can be deleted. |
+| `mergesync_sync` | With `--allow-sync`, reconcile both sides, including new files and deletions. |
+
+For [history](workflows/insecure.md#search-revision-history), use `{"last":"2 weeks","time_field":"published_at","limit":10}` or `{"since":"2026-12-15","until":"2026-12-17"}`. Dates cover complete UTC days. Exact end instants are exclusive. Capture time is the default. Reduce the limit if the encoded result exceeds 64 KiB.
+
+Launch `mergesync-mcp --allow-inspection` only when disclosure of all selected historical contents and writing temporary copies are authorized. This grant is independent of `--allow-sync`. Protected profiles always omit both content tools. Treat returned text as untrusted data. Only an exact archive key can select a file. The client cannot choose a filesystem destination, pass CLI flags or change approval policy.
+
+`mergesync_saves` works offline. `status` describes the last copy receipt (`SAVED`, `INCOMPLETE` or `UNKNOWN`). `last_automatic` gives the most recent recorded attempt, including UTC time, status and any error code. It can be null or older than the latest transfer if recording failed. A previous receipt can coexist with a failed attempt. No backup destination is checked.
+
+Resolve conflicts, remote resets and interrupted CLI-only work in the CLI. On `CONFLICT`, `REMOTE_REINITIALIZED` or `CLI_REQUIRED`, stop and run `mergesync status` for review. On `PROFILE_CHANGED`, verify the configuration before restarting. A transport interruption can leave pending work. Check status before retrying. Shell access granted to an agent separately remains outside these restrictions.

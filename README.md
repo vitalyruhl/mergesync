@@ -7,9 +7,11 @@
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-**[Download v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) · Windows x64 · Unsigned plaintext**
+**[Download v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0) · Windows x64 · Ubuntu 24.04 AMD64 · Unsigned plaintext**
 
 [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
+
+**Upgrading from v0.1.0?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v020). Older clients cannot read new revision manifests.
 
 ## Why MergeSync exists
 
@@ -22,9 +24,11 @@ You push your code, switch computers and discover that the notes explaining your
 - **Move between a workstation, laptop and VM.** Sync selected folders such as `.Plan` or Serena's `.serena/memories`. New files in those folders are included automatically unless excluded.
 - **Share project knowledge with a team.** Give teammates and their AI assistants the same decisions, open tasks and troubleshooting notes. Keep personal files out of the selection with [`.syncignore`](docs/settings.md).
 - **Work offline.** If the share is unavailable when you sync, MergeSync queues the changes locally. Run `mergesync sync` again after reconnecting.
-- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer or inspect an earlier revision in a separate folder. The shared history stays intact.
+- **Keep local copies.** [Save a folder](docs/workflows/insecure.md#save-a-local-copy) once without a remote or register a rule to save changes after sync. [Inspect an archived revision](docs/workflows/insecure.md#inspect-an-archived-revision) in a temporary directory.
+- **Find changes by time.** Use [`mergesync history --last 2 weeks`](docs/workflows/insecure.md#search-revision-history) to find captures, then compare revisions. Upgrade all participants before the first timestamped write.
+- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer. From 0.1.12, [`mergesync restore --temp --revision 3`](docs/workflows/insecure.md#inspect-an-archived-revision) lets you inspect a separate copy without changing the active client or shared history.
 
-**Planned for v0.2.0.** The optional Model Context Protocol (MCP) server will let an AI agent check for changes, pull shared memories and publish updates. Conflict resolution, forced changes and history resets will [stay in the CLI](docs/permissions.md#command-matrix).
+The optional [Model Context Protocol (MCP) server](docs/mcp.md) lets an AI agent inspect changes. Operators can enable ordinary pull and sync at startup. Conflict resolution, forced changes and history resets [stay in the CLI](docs/permissions.md#command-matrix).
 
 ## How sync works
 
@@ -57,9 +61,9 @@ sequenceDiagram
 | --- | --- |
 | File selection | Git-ignored, untracked and tracked files in selected folders. |
 | Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
-| AI agent memory | File-based sharing works today. The optional MCP server is planned for v0.2.0. |
+| AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
-| Platforms | Windows x64 tested. Ubuntu awaits native validation. macOS is untested. |
+| Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
 | Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
 
 **Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
@@ -74,7 +78,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 | [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) | Send notes to a second computer and bring an edit back. |
 | [Build and test](docs/build.md) | Build both CLI names from source and run the test suites. |
 | [Settings](docs/settings.md) | Choose directories, preview filters and locate the local profile. |
-| [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and planned MCP restrictions. |
+| [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and MCP restrictions. |
 
 ## Workflows
 

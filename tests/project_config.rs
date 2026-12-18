@@ -8,6 +8,21 @@ use tempfile::{TempDir, tempdir};
 
 #[path = "project_config/deletion.rs"]
 mod deletion;
+#[path = "project_config/history.rs"]
+mod history;
+#[path = "project_config/inspection.rs"]
+mod inspection;
+#[cfg(feature = "mcp")]
+#[path = "project_config/mcp.rs"]
+mod mcp;
+#[path = "project_config/migrate.rs"]
+mod migrate;
+#[path = "project_config/reseed.rs"]
+mod reseed;
+#[path = "project_config/saves.rs"]
+mod saves;
+#[path = "project_config/switch.rs"]
+mod switch;
 
 struct Lab(TempDir);
 

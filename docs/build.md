@@ -13,11 +13,17 @@ cargo build --locked --release
 
 Cargo builds `mergesync` and the separate `mergesync-approval` helper in `target/release` with the platform suffix. The helper is inactive there. The primary executable is sufficient for ordinary sync. Follow the [installation checks](installation.md) before sharing a build. When dependencies are cached, add `--offline` to Cargo commands.
 
+On Windows, the build embeds [the application icon](assets/mergesync.ico) and the Cargo package version in each executable. The CLI, helper and optional alias have distinct file descriptions in Windows Explorer. The MSVC build uses the Windows SDK resource compiler (`rc.exe`). Other target operating systems skip this step.
+
 To build and test the optional `ms` alias explicitly, use `cargo build --locked --release --features short-alias` and `cargo test --locked --all-features`. Cargo can leave output from older builds in this directory. Copy only the names you intend to use. Never install or expose an `ms` alias if that name is already in use.
+
+Build the [optional MCP server](mcp.md) with `cargo build --release --locked --features mcp`. Test the CLI alone with `cargo test --locked` and the complete feature set with `cargo test --locked --all-features`.
 
 ## Continuous integration
 
 [MergeSync CI](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. Both Ubuntu 24.04 and Windows Server 2025 check formatting, run Clippy, test the default and optional CLI features, run the storage tests and build release binaries. Each runner uses a local temporary directory. Two-host SMB, network interruption and interactive approval tests remain separate.
+
+The Ubuntu job also tests [APT release checks and disposable signatures](../packaging/debian/README.md#archive-signing). The separate manual archive workflow requires a protected release tag and owner approval. Routine CI uses no signing secrets.
 
 ## Verification
 

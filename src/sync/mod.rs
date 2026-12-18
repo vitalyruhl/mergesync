@@ -2,10 +2,13 @@
 pub mod approval;
 pub mod config;
 mod files;
+mod history;
+pub use history::{HistoryEntry, HistoryQuery, TimeField};
 mod push;
 mod repository;
 mod restart;
 mod store;
+mod upload;
 
 use crate::{Error, selection};
 use repository::Repository;
@@ -72,6 +75,8 @@ pub struct Report {
     pub local_changed: bool,
     pub product_push: Option<&'static str>,
     pub missed_capture: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<config::SaveOutcome>,
 }
 
 #[derive(Serialize, Default)]
@@ -79,13 +84,6 @@ pub struct Changes {
     pub added: Vec<String>,
     pub modified: Vec<String>,
     pub deleted: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub struct HistoryEntry {
-    pub revision: usize,
-    pub commit: String,
-    pub mode: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -239,23 +237,14 @@ impl Client<'_> {
     /// Compare local paths and bytes to the last applied snapshot, even offline.
     pub fn diff(&self) -> Result<Changes> {
         let live = files::snapshot(self.project, &self.roots, self.rules)?;
-        let mut old = match self.local_journal()?.and_then(|j| j.base) {
+        let old = match self.local_journal()?.and_then(|j| j.base) {
             Some(id) => Repository(&self.state.join("history.git")).load(&id, self.id)?,
             None => Files::new(),
         };
-        let mut changes = Changes::default();
-        for (name, data) in live {
-            match old.remove(&name) {
-                Some(previous) if previous != data => changes.modified.push(name),
-                None => changes.added.push(name),
-                _ => {}
-            }
-        }
-        changes.deleted = old.into_keys().collect();
-        Ok(changes)
+        Ok(Changes::between(old, &live))
     }
 
-    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+    fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
         let journal = self.local_journal()?;
         let store = Store {
             path: self.target,
@@ -266,16 +255,7 @@ impl Client<'_> {
             generation.require(&journal.generation, &history)?;
             journal.check(&history)?;
         }
-        store.verify(&generation, &history)?;
-        Ok(history
-            .into_iter()
-            .rev()
-            .map(|item| HistoryEntry {
-                revision: item.revision,
-                commit: item.commit,
-                mode: item.mode,
-            })
-            .collect())
+        Ok((generation, history))
     }
 
     pub fn doctor(&self) -> Result<Report> {
@@ -303,6 +283,24 @@ impl Client<'_> {
     }
 
     pub fn execute(&self, action: Action<'_>) -> Result<Report> {
+        self.execute_inner(action, false, false)
+    }
+
+    pub fn execute_configured(&self, action: Action<'_>) -> Result<Report> {
+        self.execute_inner(action, false, true)
+    }
+
+    /// MCP may only perform an ordinary transfer. Check pending effects under
+    /// the same client lock as the transfer, before any helper or journal write.
+    #[cfg(feature = "mcp")]
+    pub fn execute_mcp(&self, action: Action<'_>) -> Result<Report> {
+        if !matches!(action, Action::Status | Action::Sync | Action::Pull) {
+            return fail("CLI_REQUIRED");
+        }
+        self.execute_inner(action, true, true)
+    }
+
+    fn execute_inner(&self, action: Action<'_>, mcp: bool, configured: bool) -> Result<Report> {
         let target = target_path(self.target, self.id)?;
         let state = selection::project_directory(self.state)?;
         let project = selection::project_directory(self.project)?;
@@ -333,6 +331,7 @@ impl Client<'_> {
                 approval::authorize(profile, op)?;
             }
         }
+        let mut save_profile = None;
         let lock = if !status {
             let lock_path = state.join("client.lock");
             if !path.try_exists()? {
@@ -342,13 +341,35 @@ impl Client<'_> {
                     }
                 }
             }
-            Some(lock_client(&state)?)
+            let guard = lock_client(&state)?;
+            config::check_cutover(&state)?;
+            if configured {
+                let active = config::Profile::load()?;
+                if active.state != state || active.client(None)?.target != target {
+                    return fail("PROFILE_CHANGED");
+                }
+                if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
+                    save_profile = Some(active);
+                }
+            }
+            Some(guard)
         } else {
             None
         };
         let live = files::snapshot(&project, &self.roots, self.rules)?;
         let scope = self.scope()?;
         let mut journal: Journal = if let Some(j) = self.local_journal()? {
+            if mcp
+                && !status
+                && (j.recheck.is_some()
+                    || j.applying.as_ref().is_some_and(|a| a.before.is_some())
+                    || j.pending.iter().any(|p| p.reviewed.is_some()))
+            {
+                return fail("CLI_REQUIRED");
+            }
+            if mcp && !status && j.conflict.is_some() {
+                return fail("CONFLICT");
+            }
             if matches!(action, Action::Sync | Action::Pull)
                 && let Some(profile) = &protected
                 && (j.applying.as_ref().is_some_and(|a| a.before.is_some())
@@ -366,6 +387,15 @@ impl Client<'_> {
                 Err(Error::Io(_)) => Generation::default(),
                 Err(e) => return Err(e),
             };
+            if mcp && !status && (generation.slot != 0 || generation.lineage.is_some()) {
+                return fail("CLI_REQUIRED");
+            }
+            if !status
+                && generation.lineage.is_some()
+                && (!live.is_empty() || !matches!(action, Action::Pull | Action::Restore(..)))
+            {
+                return fail("FRESH_RESTORE_REQUIRED");
+            }
             let j = Journal {
                 generation,
                 project: self.id.into(),
@@ -418,6 +448,7 @@ impl Client<'_> {
             local_changed: changed,
             product_push: None,
             missed_capture: false,
+            saves: Vec::new(),
         };
         if status {
             match store.history(&journal.scope, &journal.generation) {
@@ -476,7 +507,8 @@ impl Client<'_> {
             None
         };
         let mut partial = false;
-        if restore.is_none() && !matches!(action, Action::Pull) {
+        let publishing = restore.is_none() && !matches!(action, Action::Pull);
+        if publishing {
             let last = journal.last();
             let capture = match last {
                 Some(commit) => repo.load(commit, self.id)? != live,
@@ -526,7 +558,10 @@ impl Client<'_> {
             })?;
         }
         let result = self.transfer(&store, &repo, &mut journal, &live, &path, restore);
-        drop(lock);
+        if publishing && result.is_ok() {
+            // Still holding client.lock. Cleanup must never turn a verified sync into a failure.
+            upload::recover(&state, &store);
+        }
         if partial {
             return fail(if result.is_ok() {
                 "PARTIAL_PUSH_BACKUP_VERIFIED"
@@ -538,6 +573,12 @@ impl Client<'_> {
             return fail("PUSH_SUCCEEDED_BACKUP_PENDING");
         }
         result?;
+        // Keep the client lock through the local save. Its outcome is
+        // independent of the already verified transfer.
+        if let Some(profile) = save_profile {
+            report.saves = profile.save_after_sync(&repo, journal.base.as_deref());
+        }
+        drop(lock);
         report.applied = journal.applied;
         report.pending = 0;
         report.conflict = None;
@@ -654,7 +695,9 @@ impl Client<'_> {
                             )?
                         };
                         let mut item = Revision {
-                            schema: 1,
+                            schema: 2,
+                            captured_at: None,
+                            published_at: None,
                             mode: MODE.into(),
                             project: self.id.into(),
                             scope: journal.scope.clone(),
@@ -706,5 +749,20 @@ impl Client<'_> {
             return journal.record(path);
         }
         fail("TARGET_BUSY")
+    }
+}
+
+impl Changes {
+    fn between(mut old: Files, live: &Files) -> Self {
+        let mut changes = Self::default();
+        for (name, data) in live {
+            match old.remove(name) {
+                Some(previous) if previous != *data => changes.modified.push(name.clone()),
+                None => changes.added.push(name.clone()),
+                _ => {}
+            }
+        }
+        changes.deleted = old.into_keys().collect();
+        changes
     }
 }

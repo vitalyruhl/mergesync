@@ -4,9 +4,69 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0)
+
+This release adds optional MCP tools, timestamped history, one-way local saves, archive migration and recovery, and cleanup of interrupted uploads. Windows x64 and Ubuntu 24.04 AMD64 packages support CLI-only use. Follow the [upgrade guide](docs/installation.md#upgrade-to-v020) before the first sync. Storage remains unsigned plaintext.
+
+### v0.2.0-dev.16–17
+
+[Search history](docs/workflows/insecure.md#search-revision-history) by capture or publication time, compare revisions and inspect save outcomes through [MCP](docs/mcp.md). Historical file reads and temporary copies require separate authorization. Update all clients before writing new manifests. The new reader accepts old archives and journals. Earlier readers reject timestamped revisions.
+
+### v0.1.15
+
+Run registered [local saves](docs/workflows/insecure.md#recurring-local-saves) after a successful sync. Report each result independently and retry missed copies on the next sync.
+
+### v0.1.14
+
+Register and manage [recurring local saves](docs/workflows/insecure.md#recurring-local-saves). Preview timestamped destinations or run a rule manually.
+
+### v0.1.13
+
+[Save a local copy](docs/workflows/insecure.md#save-a-local-copy) of an approved folder with the CLI, including while the remote is offline.
+
+### v0.1.12
+
+[Inspect an archived revision](docs/workflows/insecure.md#inspect-an-archived-revision) with `restore --temp` or `restore --to DIR`. Both accept `--revision N` and leave the active client unchanged.
+
+### v0.1.11
+
+Automated [storage tests](tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
+
+### v0.1.10
+
+The CLI can [recover from lost storage](docs/workflows/insecure.md#recover-from-lost-storage) using reviewed local files. The new archive starts at revision 1. All peers need fresh state and a client that supports the new lineage marker.
+
+### v0.1.9
+
+The CLI can [migrate an accessible archive](docs/workflows/insecure.md#migrate-an-accessible-archive) to empty storage, verify a fresh restore and move the local binding. Other clients switch separately.
+
+### v0.1.8
+
+The CLI can [switch a clean client to a verified copy](docs/workflows/insecure.md#switch-to-a-copied-archive) of its archive. Preview the change and confirm it with the returned token. The client's applied revision and selected files stay unchanged until the next transfer.
+
+### v0.1.5–v0.1.7
+
+The manual [APT archive workflow](packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
+
+### v0.1.4
+
+MCP now reports the new revision after a remote restart. The operator must review the restart in the CLI. The confirmation token stays out of MCP responses.
+
+### v0.1.3
+
+The optional [MCP server](docs/mcp.md) provides status and diff over stdio. Launch with `--allow-sync` to enable ordinary pull and sync. The Debian build can produce a separate server package that requires the exact CLI version. The local APT test repository uses a disposable key. Project snapshots remain unsigned plaintext.
+
+### v0.1.2
+
+After a successful sync, the original writer can recover a verified temporary upload left by an interrupted publication. Files from older versions and uncertain matches stay untouched. See [upload recovery](docs/status.md#interrupted-uploads).
+
+### v0.1.1
+
+Added light and dark logos to the README. Windows builds now include the MergeSync icon, version and a distinct file description for each executable.
+
 ## [v0.1.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0)
 
-First standalone CLI release for Windows x64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The portable ZIP includes the optional Windows approval helper. See the [installation guide](docs/installation.md) before enabling it.
+First standalone CLI release for Windows x64 and Ubuntu 24.04 AMD64. Sync selected files through a trusted shared folder, merge independent changes and restore earlier revisions. Storage is unsigned plaintext. The Windows ZIP and the Ubuntu package include the corresponding optional approval helper. See the [installation guide](docs/installation.md) before enabling it.
 
 ## Development history
 
@@ -26,8 +86,8 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 
 | Milestone | Target |
 | --- | --- |
-| After v0.1.0 | Attempt WinGet distribution and test the installed Windows package on two computers. Test an APT installation on Ubuntu before MCP development. |
-| v0.2.0 | First add safe cleanup of abandoned temporary uploads, then the optional MCP server. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
+| After v0.1.0 | WinGet submission and catalog installation tests on two computers. Local APT installation tested on Ubuntu 24.04 AMD64. Ubuntu network interruption testing remains open. |
+| v0.2.0 | Add upload recovery, storage changes, local saves, timestamped history and optional MCP inspection. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
 | v0.4.0 | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
