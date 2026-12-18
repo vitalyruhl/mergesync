@@ -3,7 +3,7 @@ use serde_json::json;
 use std::{io::Write, process::Stdio};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_mergesync-mcp");
-fn rpc(lab: &Lab, cwd: &str, write: bool, calls: &[(&str, Value)]) -> Vec<Value> {
+pub(super) fn rpc(lab: &Lab, cwd: &str, write: bool, calls: &[(&str, Value)]) -> Vec<Value> {
     let mut cmd = Command::new(SERVER);
     if write {
         cmd.arg("--allow-sync");

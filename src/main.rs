@@ -15,6 +15,7 @@ Project setup:
   mergesync init [--force | --require-uac] [--id ID] [--project PATH] [--state LOCAL_DIR] [--root DIR]... [--rules JSON_FILE]
   mergesync add DIR... | remove DIR... | list
   mergesync remote add NAME PATH [--init] | remote list | remote test NAME | remote remove NAME
+  mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
   mergesync config set require_UAC true|false    requires the installed approval helper
 
@@ -105,6 +106,7 @@ struct Args<'a> {
     reviewed: Option<&'a str>,
     json: Option<bool>,
     create: bool,
+    dry_run: bool,
     force: bool,
     dangerous: bool,
     protected: bool,
@@ -142,11 +144,14 @@ impl<'a> Args<'a> {
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
+                "--dry-run" if cmd == "remote" && !a.dry_run => a.dry_run = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
                 }
                 "--dangerous-reinit" if cmd == "init" && !a.dangerous => a.dangerous = true,
-                "--expect" if matches!(cmd, "pull" | "push" | "sync") && a.expect.is_none() => {
+                "--expect"
+                    if matches!(cmd, "pull" | "push" | "sync" | "remote") && a.expect.is_none() =>
+                {
                     a.expect = Some(value()?)
                 }
                 word if !word.is_empty() && !word.starts_with('-') => a.words.push(word),
@@ -199,6 +204,12 @@ fn project_command(
                     println!("{item}");
                 }
             }
+        }
+        ("remote", ["switch", name, path]) => {
+            let report = profile
+                .switch_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&json!(report), as_json);
         }
         ("remote", ["add", name, path]) => {
             profile
@@ -301,7 +312,12 @@ fn run(args: &[String]) -> Result<(), Failure> {
     if a.dangerous && (a.explicit() || !a.words.is_empty() || a.force) {
         return Err(USAGE);
     }
-    if cmd != "init"
+    if cmd == "remote" {
+        let switch = matches!(a.words.as_slice(), ["switch", _, _]);
+        if switch != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+    } else if cmd != "init"
         && (a.force || a.expect.is_some())
         && (!a.force
             || a.expect.is_none()
@@ -445,7 +461,12 @@ fn run(args: &[String]) -> Result<(), Failure> {
         },
         _ => return Err(USAGE),
     };
-    let r = client.execute(action).map_err(failure)?;
+    let r = if configured {
+        client.execute_configured(action)
+    } else {
+        client.execute(action)
+    }
+    .map_err(failure)?;
     if as_json {
         println!("{}", json!(r));
     } else {
@@ -483,6 +504,9 @@ fn main() -> ExitCode {
                 "TARGET_CHANGED" => {
                     eprintln!("Run mergesync status and review the new target before retrying.")
                 }
+                "SWITCH_PENDING" => eprintln!(
+                    "Repeat the original remote switch with its reviewed path and --expect token to finish recovery."
+                ),
                 "SYNC_BEFORE_RESET" => eprintln!(
                     "Finish synchronization and review the latest revision before deleting shared history."
                 ),

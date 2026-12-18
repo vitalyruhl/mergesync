@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.8 (unreleased)
+
+The CLI can [switch a clean client to a verified copy](docs/workflows/insecure.md#switch-to-a-copied-archive) of its archive. Preview the change and confirm it with the returned token. The client's applied revision and selected files stay unchanged until the next transfer.
+
 ## v0.1.5–v0.1.7 (unreleased)
 
 The manual [APT archive workflow](packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.

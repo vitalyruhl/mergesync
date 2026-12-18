@@ -304,7 +304,11 @@ impl Client<'_> {
     }
 
     pub fn execute(&self, action: Action<'_>) -> Result<Report> {
-        self.execute_inner(action, false)
+        self.execute_inner(action, false, false)
+    }
+
+    pub fn execute_configured(&self, action: Action<'_>) -> Result<Report> {
+        self.execute_inner(action, false, true)
     }
 
     /// MCP may only perform an ordinary transfer. Check pending effects under
@@ -314,10 +318,10 @@ impl Client<'_> {
         if !matches!(action, Action::Status | Action::Sync | Action::Pull) {
             return fail("CLI_REQUIRED");
         }
-        self.execute_inner(action, true)
+        self.execute_inner(action, true, true)
     }
 
-    fn execute_inner(&self, action: Action<'_>, mcp: bool) -> Result<Report> {
+    fn execute_inner(&self, action: Action<'_>, mcp: bool, configured: bool) -> Result<Report> {
         let target = target_path(self.target, self.id)?;
         let state = selection::project_directory(self.state)?;
         let project = selection::project_directory(self.project)?;
@@ -357,7 +361,15 @@ impl Client<'_> {
                     }
                 }
             }
-            Some(lock_client(&state)?)
+            let guard = lock_client(&state)?;
+            config::check_cutover(&state)?;
+            if configured {
+                let active = config::Profile::load()?;
+                if active.state != state || active.client(None)?.target != target {
+                    return fail("PROFILE_CHANGED");
+                }
+            }
+            Some(guard)
         } else {
             None
         };
