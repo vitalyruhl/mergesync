@@ -13,6 +13,8 @@ Development builds from 0.1.3 include an optional stdio server. The CLI works in
 
 ## Tools
 
+With `--allow-sync`, successful pull and sync calls also run [local save rules](workflows/insecure.md#recurring-local-saves) registered through the CLI. Review these destinations before allowing transfers. The server reports rule IDs, outcomes and error codes. It accepts no save commands or destination overrides. Inspect `saves` even on a successful transfer.
+
 Only the CLI can preview, confirm or resume an archive switch. If a transfer reports `SWITCH_PENDING`, have the operator [finish the switch](workflows/insecure.md#switch-to-a-copied-archive) in the CLI and restart the server with the updated profile.
 
 The same restriction applies to [migration](workflows/insecure.md#migrate-an-accessible-archive) and [offline recovery](workflows/insecure.md#recover-from-lost-storage). Leave a pending cutover to the operator. Joining a recovered archive requires a fresh client and the first pull or restore through the CLI.

@@ -3,6 +3,8 @@
 mod inspection;
 mod migrate;
 mod reseed;
+mod saves;
+pub use saves::SaveOutcome;
 mod switch;
 pub use inspection::Inspection;
 pub use switch::SwitchReport;
@@ -35,6 +37,8 @@ pub struct Profile {
     pub state: PathBuf,
     pub rules: Option<PathBuf>,
     pub remote: Option<Remote>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    saves: Vec<saves::SaveRule>,
     pub format: String,
     #[serde(default, rename = "require_UAC")]
     pub require_uac: bool,
@@ -233,6 +237,7 @@ impl Profile {
             roots: roots.iter().map(|s| s.to_string()).collect(),
             rules: rules.map(std::path::absolute).transpose()?,
             remote: None,
+            saves: Vec::new(),
             format: "short".into(),
             require_uac: mode == InitMode::Protected,
             policy_hash: None,

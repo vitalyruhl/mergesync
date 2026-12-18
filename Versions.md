@@ -4,6 +4,18 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.15 (unreleased)
+
+Run registered [local saves](docs/workflows/insecure.md#recurring-local-saves) after a successful sync. Report each result independently and retry missed copies on the next sync.
+
+## v0.1.14 (unreleased)
+
+Register and manage [recurring local saves](docs/workflows/insecure.md#recurring-local-saves). Preview timestamped destinations or run a rule manually.
+
+## v0.1.13 (unreleased)
+
+[Save a local copy](docs/workflows/insecure.md#save-a-local-copy) of an approved folder with the CLI, including while the remote is offline.
+
 ## v0.1.12 (unreleased)
 
 [Inspect an archived revision](docs/workflows/insecure.md#inspect-an-archived-revision) with `restore --temp` or `restore --to DIR`. Both accept `--revision N` and leave the active client unchanged.

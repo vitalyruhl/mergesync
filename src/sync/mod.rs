@@ -73,6 +73,8 @@ pub struct Report {
     pub local_changed: bool,
     pub product_push: Option<&'static str>,
     pub missed_capture: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<config::SaveOutcome>,
 }
 
 #[derive(Serialize, Default)]
@@ -361,6 +363,7 @@ impl Client<'_> {
                 approval::authorize(profile, op)?;
             }
         }
+        let mut save_profile = None;
         let lock = if !status {
             let lock_path = state.join("client.lock");
             if !path.try_exists()? {
@@ -376,6 +379,9 @@ impl Client<'_> {
                 let active = config::Profile::load()?;
                 if active.state != state || active.client(None)?.target != target {
                     return fail("PROFILE_CHANGED");
+                }
+                if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
+                    save_profile = Some(active);
                 }
             }
             Some(guard)
@@ -474,6 +480,7 @@ impl Client<'_> {
             local_changed: changed,
             product_push: None,
             missed_capture: false,
+            saves: Vec::new(),
         };
         if status {
             match store.history(&journal.scope, &journal.generation) {
@@ -587,7 +594,6 @@ impl Client<'_> {
             // Still holding client.lock. Cleanup must never turn a verified sync into a failure.
             upload::recover(&state, &store);
         }
-        drop(lock);
         if partial {
             return fail(if result.is_ok() {
                 "PARTIAL_PUSH_BACKUP_VERIFIED"
@@ -599,6 +605,12 @@ impl Client<'_> {
             return fail("PUSH_SUCCEEDED_BACKUP_PENDING");
         }
         result?;
+        // Keep the client lock through the local save. Its outcome is
+        // independent of the already verified transfer.
+        if let Some(profile) = save_profile {
+            report.saves = profile.save_after_sync(&repo, journal.base.as_deref());
+        }
+        drop(lock);
         report.applied = journal.applied;
         report.pending = 0;
         report.conflict = None;

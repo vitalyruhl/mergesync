@@ -27,6 +27,8 @@ In a configured project or subdirectory:
   mergesync init --dangerous-reinit    DELETE shared revisions, keep local files
   mergesync pull|sync|push --force --expect TOKEN    decide after a shared restart
   mergesync restore [--revision N] [--temp | --to DIR]
+  mergesync save SOURCE DEST [--once | --always] [--dry-run]
+  mergesync save list | save test ID | save run ID | save remove ID
   mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
@@ -108,6 +110,8 @@ struct Args<'a> {
     branches: Vec<&'a str>,
     revision: Option<usize>,
     temp: bool,
+    once: bool,
+    always: bool,
     to: Option<&'a Path>,
     reviewed: Option<&'a str>,
     json: Option<bool>,
@@ -155,7 +159,9 @@ impl<'a> Args<'a> {
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
-                "--dry-run" if cmd == "remote" && !a.dry_run => a.dry_run = true,
+                "--once" if cmd == "save" && !a.once && !a.always => a.once = true,
+                "--always" if cmd == "save" && !a.once && !a.always => a.always = true,
+                "--dry-run" if matches!(cmd, "remote" | "save") && !a.dry_run => a.dry_run = true,
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
@@ -204,6 +210,32 @@ fn project_command(
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("save", ["list"]) if !args.once && !args.always && !args.dry_run => {
+            print_value(&profile.list_saves(), as_json);
+        }
+        ("save", [op @ ("test" | "run" | "remove"), id]) => {
+            if args.once || args.always || args.dry_run {
+                return Err(USAGE);
+            }
+            if *op == "remove" {
+                profile.remove_save(id).map_err(failure)?;
+                print_value(&json!({"removed":id}), as_json);
+            } else {
+                print_value(
+                    &profile.run_save(id, *op == "test").map_err(failure)?,
+                    as_json,
+                );
+            }
+        }
+        ("save", [source, dst]) => {
+            let report = if args.always {
+                profile.register_save(Path::new(source), Path::new(dst), args.dry_run)
+            } else {
+                profile.save_once(Path::new(source), Path::new(dst), args.dry_run)
+            }
+            .map_err(failure)?;
+            print_value(&report, as_json);
+        }
         ("add" | "remove", [_, ..]) => {
             profile.edit_roots(words, cmd == "add").map_err(failure)?;
             print_value(&json!(profile.roots), as_json);
@@ -325,7 +357,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             return Ok(());
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
-        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" => {}
+        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -525,6 +557,14 @@ fn run(args: &[String]) -> Result<(), Failure> {
             r.missed_capture,
             r.conflict.as_deref().unwrap_or("-")
         );
+        for save in &r.saves {
+            println!(
+                "save {} {} {}",
+                save.id,
+                save.status,
+                save.error.unwrap_or("")
+            );
+        }
     }
     Ok(())
 }

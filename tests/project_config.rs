@@ -17,6 +17,8 @@ mod mcp;
 mod migrate;
 #[path = "project_config/reseed.rs"]
 mod reseed;
+#[path = "project_config/saves.rs"]
+mod saves;
 #[path = "project_config/switch.rs"]
 mod switch;
 

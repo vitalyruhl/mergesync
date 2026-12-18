@@ -143,7 +143,10 @@ def phase(name, root, share, smb):
         if smb:
             Path("notes/sample.bin").write_bytes(os.urandom(1024 * 1024))
         command("remote", "add", "origin", old, "--init")
+        command("save", "notes", root / "copies", "--always")
         command("sync")
+        check([p.read_bytes() for p in (root / "copies").glob("*/file.md")] == [b"first"],
+              "initial local save")
         rpc(version)
     elif name == "receive":
         project(root, "work", old)
@@ -170,6 +173,8 @@ def phase(name, root, share, smb):
         if smb:
             command("config", "set", "require_UAC", "true", tty=True)
             command("restore", "--temp", error="AUTHORIZATION_REQUIRED")
+            command("save", "notes", root / "blocked", "--always", error="AUTHORIZATION_REQUIRED")
+            check(not (root / "blocked").exists(), "unapproved local save")
         token = review("switch", new)
         if smb:
             cutover("switch", new, token, error="AUTHORIZATION_REQUIRED")
@@ -192,6 +197,8 @@ def phase(name, root, share, smb):
         check(data.read_bytes() == b"second", "inspection changed the active client")
         command("pull")
         check(data.read_bytes() == b"third", "missed peer write")
+        check(sorted(p.read_bytes() for p in (root / "copies").glob("*/file.md")) ==
+              [b"first", b"second", b"third"], "missing or duplicated local saves")
         data.write_bytes(b"winner")
         command("sync")
     elif name == "conflict":

@@ -133,6 +133,48 @@ The CLI changes the local binding only. It retains the previous profile and jour
 
 If interrupted with `SWITCH_PENDING`, keep writers paused and repeat the same confirmation with the same path and token. The CLI checks the saved evidence and the current binding before finishing. If the evidence changed, preserve both archives and the client state for review. Never delete the pending record to bypass a refusal. If no switch is pending, repeat the preview after resolving the change.
 
+## Save a local copy
+
+From 0.1.13, choose an approved directory or a subdirectory in a configured project. A remote is optional. Paths are absolute or relative to the project root.
+
+```powershell
+mergesync save notes "D:\Backups\notes" --dry-run
+mergesync save notes "D:\Backups\notes"
+mergesync save notes ./saves/first --once
+```
+
+By default the CLI saves once. It copies selected files directly into a new or empty local directory, preserving relative paths and verifying bytes. It honors the project's selection policy, including exclusions. Review the resolved destination and file count with `--dry-run`. Use a private destination on another disk for protection against disk loss. These are plaintext copies. No sync revision is created.
+
+Keep the destination outside selected roots, local state and archive storage. Inside the project or another Git checkout a `.mergesync-save` marker prevents selecting the copy for sync later. Keep that marker intact and review your Git ignore rules separately. MergeSync never edits them.
+
+### Recurring local saves
+
+From 0.1.14, register a rule with `--always`. Registration changes the host profile and prints a rule ID. Preview registration with `--dry-run` first. Replace `ID` below with the returned identifier.
+
+```powershell
+mergesync save notes "D:\Backups\notes" --always
+mergesync save list
+mergesync save test ID
+mergesync save run ID
+mergesync save remove ID
+```
+
+`test` previews a copy. `run` saves immediately. `remove` forgets the rule and preserves all copies. A fixed recurring destination contains timestamped subfolders. For a custom layout, use a template such as `D:\Backups\{year}\notes-{datetime}`. Placeholders expand in UTC to `YYYY`, `YYYY-MM-DD` for `{date}` and `YYYY-MM-DD_HH-MM-SS` for `{datetime}`. A numeric suffix separates simultaneous saves. One-time saves also accept templates and refuse nonempty destinations.
+
+Connect the intended disk before registration. MergeSync checks the identity of the existing parent directory before running a rule. If that directory is replaced, review the disk and register the rule again. Rule settings are local. Upgrade older clients before using a profile with saved rules.
+
+From 0.1.15 a successful ordinary configured sync, pull or push runs registered rules, including transfers through MCP. Registration alone creates no copy. The first transfer establishes a baseline. Later transfers copy only when the selected paths or bytes have changed since the last recorded save. A manual `run` after sync initialization also updates that record. There is no timer or background service. For a project without a remote use `save` or `save run ID`.
+
+Check each rule in the short output or the `saves` array with `--json`. A successful transfer still exits successfully if a local save fails.
+
+| Result | Meaning |
+| --- | --- |
+| `SAVED` | MergeSync verified a new copy or confirmed a completed copy after an interruption. |
+| `UNCHANGED` | The selection matches the last receipt. This does not check whether the disk or old copy is still available. |
+| `FAILED` | Review the error and the disk, then repeat `mergesync sync`. The retry uses the latest synchronized contents. It does not backfill intermediate versions. |
+
+Earlier copies survive source edits and deletions. A failed write can leave a partial folder. Keep it separate from verified copies. Local saves are ordinary plaintext directories, independent of the remote revision history used by `restore`. Inspect them directly. Nothing is imported from them automatically.
+
 ## Inspect an archived revision
 
 From 0.1.12, run these commands inside a configured project. Use `history` to find revision numbers.
