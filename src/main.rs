@@ -17,6 +17,7 @@ Project setup:
   mergesync remote add NAME PATH [--init] | remote list | remote test NAME | remote remove NAME
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync remote migrate NAME NEW_PATH (--dry-run | --expect TOKEN)
+  mergesync remote reseed NAME NEW_PATH (--dry-run | --dangerous-reseed --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
   mergesync config set require_UAC true|false    requires the installed approval helper
 
@@ -108,6 +109,7 @@ struct Args<'a> {
     json: Option<bool>,
     create: bool,
     dry_run: bool,
+    reseed: bool,
     force: bool,
     dangerous: bool,
     protected: bool,
@@ -146,6 +148,7 @@ impl<'a> Args<'a> {
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
                 "--dry-run" if cmd == "remote" && !a.dry_run => a.dry_run = true,
+                "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
                 }
@@ -205,6 +208,12 @@ fn project_command(
                     println!("{item}");
                 }
             }
+        }
+        ("remote", ["reseed", name, path]) => {
+            let report = profile
+                .reseed_remote(name, Path::new(path), args.expect)
+                .map_err(failure)?;
+            print_value(&report, as_json);
         }
         ("remote", ["migrate", name, path]) => {
             let report = profile
@@ -320,7 +329,11 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Err(USAGE);
     }
     if cmd == "remote" {
-        let cutover = matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
+        let recovery = matches!(a.words.as_slice(), ["reseed", _, _]);
+        if a.reseed != (recovery && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+        let cutover = recovery || matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
         if cutover != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
             return Err(USAGE);
         }
@@ -513,6 +526,9 @@ fn main() -> ExitCode {
                 }
                 "SWITCH_PENDING" => eprintln!(
                     "Repeat the original remote switch with its reviewed path and --expect token to finish recovery."
+                ),
+                "RESEED_PENDING" => eprintln!(
+                    "Preserve the retired state. If activation was interrupted, repeat the reviewed remote reseed with --dangerous-reseed and its --expect token."
                 ),
                 "MIGRATION_PENDING" => eprintln!(
                     "Keep writers paused and resume the original remote migrate command with its --expect token."

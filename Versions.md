@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## v0.1.10 (unreleased)
+
+The CLI can [recover from lost storage](docs/workflows/insecure.md#recover-from-lost-storage) using reviewed local files. The new archive starts at revision 1. All peers need fresh state and a client that supports the new lineage marker.
+
 ## v0.1.9 (unreleased)
 
 The CLI can [migrate an accessible archive](docs/workflows/insecure.md#migrate-an-accessible-archive) to empty storage, verify a fresh restore and move the local binding. Other clients switch separately.

@@ -404,8 +404,14 @@ impl Client<'_> {
                 Err(Error::Io(_)) => Generation::default(),
                 Err(e) => return Err(e),
             };
-            if mcp && !status && generation.slot != 0 {
+            if mcp && !status && (generation.slot != 0 || generation.lineage.is_some()) {
                 return fail("CLI_REQUIRED");
+            }
+            if !status
+                && generation.lineage.is_some()
+                && (!live.is_empty() || !matches!(action, Action::Pull | Action::Restore(..)))
+            {
+                return fail("FRESH_RESTORE_REQUIRED");
             }
             let j = Journal {
                 generation,

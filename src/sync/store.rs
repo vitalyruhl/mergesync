@@ -20,6 +20,8 @@ struct Marker {
     schema: u32,
     mode: String,
     project: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lineage: Option<String>,
 }
 
 impl Marker {
@@ -28,6 +30,7 @@ impl Marker {
             schema: 1,
             mode: MODE.into(),
             project: id.into(),
+            lineage: None,
         }
     }
 }
@@ -128,6 +131,8 @@ pub(super) struct Store<'a> {
 pub(super) struct Generation {
     pub slot: usize,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,7 +155,7 @@ impl Generation {
         if self == expected {
             return Ok(());
         }
-        if self.slot <= expected.slot {
+        if self.lineage != expected.lineage || self.slot <= expected.slot {
             return fail("DIVERGED_HISTORY");
         }
         Err(Error::Reinitialized {
@@ -175,28 +180,47 @@ pub(super) struct Archive {
 
 impl Store<'_> {
     pub fn init(&self) -> Result<()> {
+        self.initialize(None)
+    }
+
+    pub fn initialize(&self, lineage: Option<String>) -> Result<()> {
         directory(self.path)?;
         if fs::read_dir(self.path)?.next().is_some() {
             return fail("TARGET_NOT_EMPTY");
         }
-        if !save(
-            &self.path.join(MARKER),
-            &encode(&Marker::new(self.id))?,
-            false,
-        )? {
+        let mut marker = Marker::new(self.id);
+        if lineage.is_some() {
+            marker.schema = 2;
+            marker.lineage = lineage;
+        }
+        if !save(&self.path.join(MARKER), &encode(&marker)?, false)? {
             return fail("TARGET_EXISTS");
         }
         Ok(())
     }
 
     pub fn check(&self) -> Result<()> {
+        self.lineage().map(|_| ())
+    }
+
+    fn lineage(&self) -> Result<Option<String>> {
         directory(self.path)?;
         let marker: Marker =
             serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
-        if marker != Marker::new(self.id) {
+        if marker == Marker::new(self.id) {
+            return Ok(None);
+        }
+        if marker.schema != 2
+            || marker.project != self.id
+            || marker.mode != MODE
+            || !marker
+                .lineage
+                .as_ref()
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
             return fail("WRONG_TARGET");
         }
-        Ok(())
+        Ok(marker.lineage)
     }
 
     fn bundle(&self, generation: &Generation, item: &Revision) -> Result<Vec<u8>> {
@@ -208,7 +232,6 @@ impl Store<'_> {
     }
 
     fn manifests(&self) -> Result<Vec<std::path::PathBuf>> {
-        self.check()?;
         let mut paths = Vec::new();
         for entry in fs::read_dir(self.path)? {
             let item = entry?;
@@ -232,8 +255,11 @@ impl Store<'_> {
     }
 
     pub fn timeline(&self, scope: &str) -> Result<(Generation, Vec<Revision>)> {
+        let mut generation = Generation {
+            lineage: self.lineage()?,
+            ..Generation::default()
+        };
         let paths = self.manifests()?;
-        let mut generation = Generation::default();
         let mut current = Vec::new();
         for path in paths.iter().rev() {
             let bytes = read(path)?;
@@ -251,6 +277,7 @@ impl Store<'_> {
                 generation = Generation {
                     slot: reset.slot,
                     id: digest(&bytes),
+                    lineage: generation.lineage,
                 };
                 break;
             }
@@ -296,11 +323,15 @@ impl Store<'_> {
     /// Inventory only committed objects. A destructive restart may have
     /// retired a whole generation. A partial retained chain is never enough.
     pub fn inventory(&self, scope: &str) -> Result<Archive> {
+        let lineage = self.lineage()?;
         let paths = self.manifests()?;
         let mut objects = std::collections::BTreeMap::new();
         objects.insert(MARKER.to_owned(), digest(&read(&self.path.join(MARKER))?));
         let mut generations = Vec::new();
-        let mut generation = Generation::default();
+        let mut generation = Generation {
+            lineage: lineage.clone(),
+            ..Generation::default()
+        };
         let mut current = Vec::new();
         let mut finish = |generation: &Generation,
                           items: Vec<(&std::path::PathBuf, Revision)>|
@@ -349,6 +380,7 @@ impl Store<'_> {
                 generation = Generation {
                     slot: reset.slot,
                     id: hash,
+                    lineage: lineage.clone(),
                 };
             } else {
                 current.push((
@@ -415,6 +447,7 @@ impl Store<'_> {
         Ok(Generation {
             slot,
             id: digest(&bytes),
+            lineage: old.lineage.clone(),
         })
     }
 
@@ -447,7 +480,9 @@ impl Store<'_> {
         repo: &Repository,
         item: &mut Revision,
     ) -> Result<bool> {
-        self.check()?;
+        if self.lineage()? != generation.lineage {
+            return fail("DIVERGED_HISTORY");
+        }
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
         let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
@@ -455,7 +490,9 @@ impl Store<'_> {
         if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {
             return Err(INVALID);
         }
-        self.check()?;
+        if self.lineage()? != generation.lineage {
+            return fail("DIVERGED_HISTORY");
+        }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
         let path = self.path.join(format!("{slot:016}.json"));
         if !save_inner(&path, &encode(item)?, false, owner)? {

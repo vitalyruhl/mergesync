@@ -34,6 +34,9 @@ impl Client<'_> {
                 "SHARED_REINITIALIZED"
             }
             Action::Adopt(decision, expected) => {
+                if generation.lineage != journal.generation.lineage {
+                    return fail("DIVERGED_HISTORY");
+                }
                 if generation.slot <= journal.generation.slot {
                     return fail("NO_NEW_GENERATION");
                 }
