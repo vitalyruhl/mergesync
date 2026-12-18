@@ -8,8 +8,11 @@ if (( EUID == 0 )); then
 fi
 
 version=$(dpkg-query -W -f='${Version}' mergesync)
+upstream=${version%-*}
+upstream=${upstream/\~0dev./-dev.}
+upstream=${upstream/\~/-}
 [[ $(command -v mergesync) == /usr/bin/mergesync ]]
-[[ $(mergesync --version) == "mergesync ${version%-*}" ]]
+[[ $(mergesync --version) == "mergesync $upstream" ]]
 [[ -x /usr/lib/mergesync/mergesync-approval ]]
 if dpkg-query -L mergesync | grep -Ex '/usr/bin/(ms|mergesync-approval)|/usr/local(/.*)?'; then
     echo "Unexpected command or administrator-managed path in the package." >&2
@@ -46,8 +49,8 @@ cmp "$lab/B/notes/antwort.md" antwort.md
 mergesync status
 
 if [[ -x /usr/bin/mergesync-mcp ]]; then
-    [[ $(/usr/bin/mergesync-mcp --version) == "mergesync-mcp ${version%-*}" ]]
-    python3 - "${version%-*}" <<'PY'
+    [[ $(/usr/bin/mergesync-mcp --version) == "mergesync-mcp $upstream" ]]
+    python3 - "$upstream" <<'PY'
 import json
 import subprocess
 import sys
@@ -64,7 +67,9 @@ messages = "".join(json.dumps({"jsonrpc": "2.0", **r}) + "\n" for r in requests)
 output = subprocess.check_output(["/usr/bin/mergesync-mcp"], input=messages, text=True, timeout=30)
 hello, listing, status = [json.loads(line)["result"] for line in output.splitlines()]
 if (hello["serverInfo"]["version"] != sys.argv[1]
-        or {t["name"] for t in listing["tools"]} != {"mergesync_status", "mergesync_diff"}
+        or {t["name"] for t in listing["tools"]} != {
+            "mergesync_status", "mergesync_diff", "mergesync_history",
+            "mergesync_revision", "mergesync_compare", "mergesync_saves"}
         or status["structuredContent"]["remote"] != "UP_TO_DATE"
         or status["structuredContent"]["revision"] != 2):
     sys.exit("Unexpected MCP response")

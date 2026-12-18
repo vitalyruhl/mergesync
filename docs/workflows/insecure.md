@@ -78,6 +78,25 @@ Both files should now exist on A. Expect `UP_TO_DATE`, revision 2 and zero pendi
 
 Choose each directory once with `mergesync add`. A new matching file in a nested directory appears automatically. When a regular pull reports `LOCAL_CHANGES`, review `mergesync diff` and use `mergesync sync` to reconcile independent edits. [Understand the effects on Git-tracked files](../settings.md#local-profile) before propagating deletions.
 
+## Search revision history
+
+Upgrade every client before writing a timestamped revision. Keep an independent backup. Development builds from `0.2.0-dev.16` read the original manifests and journals without rewriting older entries. Older clients reject new schema 2 revision manifests. A rollback to old software requires a separate compatible backup.
+
+```sh
+mergesync history --last 2 weeks --limit 10
+mergesync log --last 3 hours --time-field published_at --local
+mergesync history --since 2026-12-15 --until 2026-12-17
+mergesync history --since 2026-12-15T08:00:00+01:00 --until 2026-12-18T00:00:00+01:00 --json
+mergesync history --revision 3
+mergesync history --compare 1 3
+```
+
+`captured_at` is the Git time of the source snapshot, in seconds, including offline captures. `published_at` uses the publishing client's clock just before committing the numbered manifest. For a reseed this is when the new lineage is staged. Both clocks are untrusted. Revision numbers determine order. For old entries MergeSync recovers capture time from verified Git bundles in temporary storage. Publication is unknown (`null` in JSON) and excluded from bounded publication queries.
+
+Filters use capture time by default. Dates include the whole UTC day. Exact RFC 3339 instants include the start and exclude the end. `--local` changes list display only. Use `--last` instead of absolute bounds for elapsed minutes, hours, days or weeks up to now. Use positive counts such as `30m`, `3h`, `2d` or `1w`. `--limit` keeps the newest matches.
+
+Use `--revision` to see the file count and paths added, modified or deleted since the previous revision. The first revision starts from an empty selection. `--compare FROM TO` reports changes in the requested direction. Both use a temporary Git repository and leave the working files and journal alone. Use [temporary inspection](#inspect-an-archived-revision) for a separate copy.
+
 ## Recover from lost storage
 
 Use 0.1.10 or later on every device. Stop all writers. Keep an independent backup of each client's working files, settings and entire state. If the original is available, [migrate it](#migrate-an-accessible-archive) to preserve history. Otherwise choose a separate empty directory and an established client with a complete local selection.

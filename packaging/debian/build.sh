@@ -23,12 +23,15 @@ fi
 cargo build --locked --release "${args[@]}"
 bin="$CARGO_TARGET_DIR/release"
 version=$("$bin/mergesync" --version)
-[[ $version =~ ^mergesync\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]]
-version="${BASH_REMATCH[1]}-1"
+[[ $version =~ ^mergesync\ ([0-9]+\.[0-9]+\.[0-9]+)(-(dev|beta|rc)\.[0-9]+)?$ ]]
+upstream=${version#mergesync }
+# Debian sorts ~ before the release. Keep development builds before beta.
+version=${upstream/-dev./~0dev.}
+version="${version/-/\~}-1"
 name="mergesync_${version}_${arch}.deb"
 packages=("$name")
 if [[ ${3:-} == --with-mcp ]]; then
-    [[ $("$bin/mergesync-mcp" --version) == "mergesync-mcp ${version%-*}" ]]
+    [[ $("$bin/mergesync-mcp" --version) == "mergesync-mcp $upstream" ]]
     packages+=("mergesync-mcp_${version}_${arch}.deb")
 fi
 for pkg in "${packages[@]}"; do

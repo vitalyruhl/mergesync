@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,9 +32,7 @@ def command(*args, error=None, stdin=None, program=CLI, tty=False):
     return p.stdout.strip()
 
 
-def rpc(version):
-    calls = [("mergesync_remote_" + op, {}) for op in ("switch", "migrate", "reseed")]
-    calls.extend([("mergesync_sync", {"force": True}), ("mergesync_status", {})])
+def session(version, calls, *flags):
     requests = [
         {"id": 0, "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {},
@@ -45,12 +44,52 @@ def rpc(version):
                          "params": {"name": name, "arguments": args}})
     payload = "".join(json.dumps(dict(r, jsonrpc="2.0")) + "\n" for r in requests)
     replies = [json.loads(line) for line in command(
-        "--allow-sync", program=MCP, stdin=payload).splitlines()]
+        *flags, program=MCP, stdin=payload).splitlines()]
     check(replies[0]["result"]["serverInfo"]["version"] == version, "MCP handshake")
-    check([r["id"] for r in replies] == list(range(6)), "MCP responses")
-    for r in replies[1:-1]:
+    check([r["id"] for r in replies] == list(range(len(calls) + 1)), "MCP responses")
+    return replies[1:]
+
+
+def rpc(version):
+    calls = [("mergesync_remote_" + op, {}) for op in ("switch", "migrate", "reseed")]
+    calls.extend([("mergesync_sync", {"force": True}), ("mergesync_status", {})])
+    replies = session(version, calls, "--allow-sync")
+    for r in replies[:-1]:
         check(r["error"]["code"] == -32602, "MCP accepted a CLI-only operation")
     check("structuredContent" in replies[-1]["result"], "MCP status failed")
+
+
+def inspect_history(version, protected=False):
+    content = [("mergesync_read_file", {"revision": 1, "path": DATA}),
+               ("mergesync_inspect", {"revision": 1})]
+    if protected:
+        for response in session(version, content, "--allow-inspection"):
+            check(response["error"]["code"] == -32602, "protected content exposed")
+        return
+    history = json.loads(command("history", "--last", "2", "weeks", "--json"))
+    check([r["revision"] for r in history] == [3, 2, 1], "CLI history after migration")
+    check(all(r["captured_at"].endswith("Z") and r["published_at"].endswith("Z")
+              for r in history), "missing UTC timestamps")
+    calls = [("mergesync_history", {"last": "3 hours", "time_field": "published_at"}),
+             ("mergesync_compare", {"from": 1, "to": 3}),
+             ("mergesync_revision", {"revision": 3}),
+             ("mergesync_saves", {})]
+    values = [r["result"]["structuredContent"] for r in
+              session(version, calls + content, "--allow-inspection")]
+    check(values[0]["entries"] == history, "MCP and CLI disagree")
+    for detail in values[1:3]:
+        check(detail["changes"]["modified"] == [DATA], "peer change missing")
+    rule = values[3]["rules"][0]
+    check(rule["last_automatic"]["status"] == "SAVED" and "destination" not in rule,
+          "local save summary")
+    check(values[4]["content"] == "first", "wrong historical file")
+    folder = Path(values[5]["path"]).resolve()
+    check(folder.parent == Path(tempfile.gettempdir()).resolve()
+          and folder.name.startswith("mergesync-"), "unexpected inspection path")
+    try:
+        check((folder / DATA).read_bytes() == b"first", "wrong inspection copy")
+    finally:
+        shutil.rmtree(folder)
 
 
 def hashes(folder):
@@ -172,6 +211,7 @@ def phase(name, root, share, smb):
         before = hashes(old)
         if smb:
             command("config", "set", "require_UAC", "true", tty=True)
+            inspect_history(version, protected=True)
             command("restore", "--temp", error="AUTHORIZATION_REQUIRED")
             command("save", "notes", root / "blocked", "--always", error="AUTHORIZATION_REQUIRED")
             check(not (root / "blocked").exists(), "unapproved local save")
@@ -190,6 +230,9 @@ def phase(name, root, share, smb):
         command("pull")
     elif name == "advance":
         os.chdir(work)
+        before = hashes(new)
+        inspect_history(version)
+        check(hashes(new) == before, "history reads changed shared contents")
         review_dir = root / "inspection"
         report = json.loads(command("restore", "--to", review_dir, "--revision", "1", "--json"))
         check(Path(report["path"]) == review_dir and (review_dir / DATA).read_bytes() == b"first",

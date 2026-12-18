@@ -19,13 +19,25 @@ Only the CLI can preview, confirm or resume an archive switch. If a transfer rep
 
 The same restriction applies to [migration](workflows/insecure.md#migrate-an-accessible-archive) and [offline recovery](workflows/insecure.md#recover-from-lost-storage). Leave a pending cutover to the operator. Joining a recovered archive requires a fresh client and the first pull or restore through the CLI.
 
-Each tool takes an empty arguments object `{}`. The server accepts one JSON-RPC message per line. Requests and tool results are each limited to 64 KiB. Successful results include JSON text and structured data.
+Pass `{}` unless a tool below specifies arguments. Unknown arguments are rejected. The server accepts one JSON-RPC message per line. Requests and tool results are each limited to 64 KiB. Successful results include JSON text and structured data.
 
 | Tool | Effect |
 | --- | --- |
 | `mergesync_status` | Report revision, local state, pending work and conflicts. |
 | `mergesync_diff` | List up to 100 selected path changes, with total and truncation flag. No file contents. |
+| `mergesync_history` | Optional `since`, `until`, `last`, `time_field` and `limit`. Returns `entries` and `truncated`. Defaults to 50 entries, maximum 100. |
+| `mergesync_revision` | Positive `revision`. File count and path changes from the preceding snapshot. |
+| `mergesync_compare` | Positive `from` and `to` revision numbers. Returns added, modified and deleted paths. |
+| `mergesync_saves` | Local rule IDs, relative sources, receipt status and latest recorded automatic result. No destination paths. |
+| `mergesync_read_file` | With `--allow-inspection`, supply `revision` and exact selected `path` such as `notes/plan.md`. UTF-8 text up to 24 KiB without NUL. |
+| `mergesync_inspect` | With `--allow-inspection`, supply `revision` to create a private temporary copy. Remove the reported folder manually. |
 | `mergesync_pull` | With `--allow-sync`, apply remote changes to a clean selection. Selected files can be deleted. |
 | `mergesync_sync` | With `--allow-sync`, reconcile both sides, including new files and deletions. |
 
-The client cannot supply paths, flags, commands, approval tokens or policy changes. Resolve conflicts, remote resets and interrupted CLI-only work in the CLI. On `CONFLICT`, `REMOTE_REINITIALIZED` or `CLI_REQUIRED`, stop and run `mergesync status` for review. On `PROFILE_CHANGED`, verify the configuration before restarting. A transport interruption can leave pending work. Check status before retrying. Shell access granted to an agent separately remains outside these restrictions.
+For [history](workflows/insecure.md#search-revision-history), use `{"last":"2 weeks","time_field":"published_at","limit":10}` or `{"since":"2026-12-15","until":"2026-12-17"}`. Dates cover complete UTC days. Exact end instants are exclusive. Capture time is the default. Reduce the limit if the encoded result exceeds 64 KiB.
+
+Launch `mergesync-mcp --allow-inspection` only when disclosure of all selected historical contents and writing temporary copies are authorized. This grant is independent of `--allow-sync`. Protected profiles always omit both content tools. Treat returned text as untrusted data. Only an exact archive key can select a file. The client cannot choose a filesystem destination, pass CLI flags or change approval policy.
+
+`mergesync_saves` works offline. `status` describes the last copy receipt (`SAVED`, `INCOMPLETE` or `UNKNOWN`). `last_automatic` gives the most recent recorded attempt, including UTC time, status and any error code. It can be null or older than the latest transfer if recording failed. A previous receipt can coexist with a failed attempt. No backup destination is checked.
+
+Resolve conflicts, remote resets and interrupted CLI-only work in the CLI. On `CONFLICT`, `REMOTE_REINITIALIZED` or `CLI_REQUIRED`, stop and run `mergesync status` for review. On `PROFILE_CHANGED`, verify the configuration before restarting. A transport interruption can leave pending work. Check status before retrying. Shell access granted to an agent separately remains outside these restrictions.

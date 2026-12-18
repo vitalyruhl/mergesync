@@ -8,6 +8,8 @@ use tempfile::{TempDir, tempdir};
 
 #[path = "project_config/deletion.rs"]
 mod deletion;
+#[path = "project_config/history.rs"]
+mod history;
 #[path = "project_config/inspection.rs"]
 mod inspection;
 #[cfg(feature = "mcp")]

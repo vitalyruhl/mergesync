@@ -118,6 +118,11 @@ pub(super) struct Revision {
     pub source: String,
     pub bundle_sha256: String,
     pub events: Vec<super::push::Event>,
+    // Omit both fields for schema 1 so existing journal receipts stay byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub(super) struct Store<'a> {
@@ -299,8 +304,10 @@ impl Store<'_> {
         let mut history: Vec<Revision> = Vec::new();
         for (index, (path, item)) in items.enumerate() {
             let slot = generation.slot.checked_add(index + 1).ok_or(INVALID)?;
-            if item.schema != 1
-                || item.project != self.id
+            if !matches!(
+                (item.schema, item.captured_at, item.published_at),
+                (1, None, None) | (2, Some(_), Some(_))
+            ) || item.project != self.id
                 || item.mode != MODE
                 || item.revision != index + 1
                 || *path != self.path.join(format!("{slot:016}.json"))
@@ -483,6 +490,7 @@ impl Store<'_> {
         if self.lineage()? != generation.lineage {
             return fail("DIVERGED_HISTORY");
         }
+        item.captured_at = Some(repo.capture_time(&item.source)?);
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
         let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
@@ -495,6 +503,7 @@ impl Store<'_> {
         }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
         let path = self.path.join(format!("{slot:016}.json"));
+        item.published_at = Some(chrono::Utc::now());
         if !save_inner(&path, &encode(item)?, false, owner)? {
             return Ok(false);
         }

@@ -11,6 +11,13 @@ pub struct SaveOutcome {
 }
 
 #[derive(Serialize, Deserialize)]
+struct LastAutomatic {
+    at: chrono::DateTime<chrono::Utc>,
+    status: String,
+    error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
 struct Receipt {
     fingerprint: String,
     path: PathBuf,
@@ -36,6 +43,43 @@ impl SaveRule {
 }
 
 impl Profile {
+    /// Return only relative sources and outcomes. Never open backup destinations.
+    pub fn save_summary(&self) -> Result<Value> {
+        selection::project_directory(&self.state)?;
+        check_cutover(&self.state)?;
+        let mut rules = Vec::new();
+        for rule in &self.saves {
+            let path = self.receipt_path(rule)?;
+            let status = if path.try_exists()? {
+                let receipt: Receipt = serde_json::from_slice(&read(&path)?)
+                    .map_err(|_| Error::Sync("INVALID_SAVE_RECEIPT"))?;
+                if receipt.complete {
+                    "SAVED"
+                } else {
+                    "INCOMPLETE"
+                }
+            } else {
+                "UNKNOWN"
+            };
+            let last = self.outcome_path(rule)?;
+            let automatic = if last.try_exists()? {
+                let result: LastAutomatic = serde_json::from_slice(&read(&last)?)
+                    .map_err(|_| Error::Sync("INVALID_SAVE_RECEIPT"))?;
+                Some(result)
+            } else {
+                None
+            };
+            rules.push(json!({"id":rule.id,"source":rule.source,"status":status,"last_automatic":automatic}));
+        }
+        Ok(json!({"rules":rules}))
+    }
+
+    fn outcome_path(&self, rule: &SaveRule) -> Result<PathBuf> {
+        Ok(self
+            .state
+            .join(format!("automatic-{}.json", digest(&encode(rule)?))))
+    }
+
     fn receipt_path(&self, rule: &SaveRule) -> Result<PathBuf> {
         Ok(self
             .state
@@ -163,11 +207,24 @@ impl Profile {
                     Ok(data) => self.automatic_save(rule, data),
                     Err(e) => Err(Error::Sync(e.code())),
                 };
-                SaveOutcome {
+                let report = SaveOutcome {
                     id: rule.id.clone(),
                     status: outcome.as_ref().copied().unwrap_or("FAILED"),
                     error: outcome.err().map(|e| e.code()),
+                };
+                // Diagnostic metadata never controls retries or the transfer result.
+                let last = LastAutomatic {
+                    at: chrono::Utc::now(),
+                    status: report.status.into(),
+                    error: report.error.map(String::from),
+                };
+                if let Err(e) = self
+                    .outcome_path(rule)
+                    .and_then(|path| save(&path, &encode(&last)?, true))
+                {
+                    eprintln!("MergeSync save outcome {}: {}", rule.id, e.code());
                 }
+                report
             })
             .collect()
     }

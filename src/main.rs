@@ -22,7 +22,11 @@ Project setup:
   mergesync config set require_UAC true|false    requires the installed approval helper
 
 In a configured project or subdirectory:
-  mergesync status | diff | log | history | doctor
+  mergesync status | diff | doctor
+  mergesync history | log [--since DATE] [--until DATE] [--limit N] [--local]
+      [--last 2 weeks | --last 3h] [--time-field captured_at|published_at]
+  mergesync history --revision N | --compare FROM TO
+Dates are UTC days or RFC 3339 instants. --last replaces both bounds.
   mergesync push [NAME] | sync | pull
   mergesync init --dangerous-reinit    DELETE shared revisions, keep local files
   mergesync pull|sync|push --force --expect TOKEN    decide after a shared restart
@@ -109,6 +113,9 @@ struct Args<'a> {
     remote: Option<&'a str>,
     branches: Vec<&'a str>,
     revision: Option<usize>,
+    compare: Option<(usize, usize)>,
+    query: sync::HistoryQuery,
+    local: bool,
     temp: bool,
     once: bool,
     always: bool,
@@ -127,6 +134,8 @@ struct Args<'a> {
 impl<'a> Args<'a> {
     fn parse(cmd: &str, rest: &'a [String]) -> Result<Self, Failure> {
         let mut a = Self::default();
+        let history = matches!(cmd, "history" | "log");
+        let mut time_field = false;
         let mut flags = rest.iter().map(String::as_str);
         while let Some(flag) = flags.next() {
             let mut value = || {
@@ -151,7 +160,43 @@ impl<'a> Args<'a> {
                 "--to" if cmd == "restore" && !a.temp && a.to.is_none() => {
                     a.to = Some(Path::new(value()?))
                 }
-                "--revision" if cmd == "restore" && a.revision.is_none() => {
+                "--since" if history && a.query.since.is_none() => {
+                    a.query.since = Some(value()?.into())
+                }
+                "--until" if history && a.query.until.is_none() => {
+                    a.query.until = Some(value()?.into())
+                }
+                "--limit" if history && a.query.limit.is_none() => {
+                    a.query.limit = Some(value()?.parse().map_err(|_| USAGE)?)
+                }
+                "--last" if history && a.query.last.is_none() => {
+                    let n = value()?;
+                    a.query.last = Some(if n.bytes().all(|b| b.is_ascii_digit()) {
+                        format!("{n} {}", value()?)
+                    } else {
+                        n.to_owned()
+                    });
+                }
+                "--local" if history && !a.local => a.local = true,
+                "--time-field" if history && !time_field => {
+                    time_field = true;
+                    a.query.time_field = match value()? {
+                        "published_at" => sync::TimeField::PublishedAt,
+                        "captured_at" => sync::TimeField::CapturedAt,
+                        _ => return Err(USAGE),
+                    };
+                }
+                "--compare" if history && a.compare.is_none() && a.revision.is_none() => {
+                    a.compare = Some((
+                        value()?.parse().map_err(|_| USAGE)?,
+                        value()?.parse().map_err(|_| USAGE)?,
+                    ));
+                }
+                "--revision"
+                    if (cmd == "restore" || history)
+                        && a.revision.is_none()
+                        && a.compare.is_none() =>
+                {
                     a.revision = Some(value()?.parse().map_err(|_| USAGE)?)
                 }
                 "--reviewed" if cmd == "resolve" && a.reviewed.is_none() => {
@@ -175,6 +220,12 @@ impl<'a> Args<'a> {
                 word if !word.is_empty() && !word.starts_with('-') => a.words.push(word),
                 _ => return Err(USAGE),
             }
+        }
+        if history
+            && (a.revision.is_some() || a.compare.is_some())
+            && (a.local || time_field || a.query != sync::HistoryQuery::default())
+        {
+            return Err(USAGE);
         }
         Ok(a)
     }
@@ -326,16 +377,49 @@ fn project_command(
             }
         }
         ("log" | "history", []) => {
+            if let Some((from, to)) = args
+                .compare
+                .map(|(a, b)| (Some(a), b))
+                .or_else(|| args.revision.map(|n| (None, n)))
+            {
+                let detail = profile.revision_detail(to, from).map_err(failure)?;
+                print_value(&json!(detail), as_json);
+                return Ok(());
+            }
             let log = profile
                 .client(None)
                 .map_err(failure)?
-                .history()
+                .query_history(&args.query)
                 .map_err(failure)?;
+            let display = |t: chrono::DateTime<chrono::Utc>| {
+                if args.local {
+                    t.with_timezone(&chrono::Local).to_rfc3339()
+                } else {
+                    t.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+                }
+            };
             if as_json {
-                println!("{}", json!(log));
+                let mut out = json!(log);
+                if args.local {
+                    for (i, e) in log.iter().enumerate() {
+                        out[i]["captured_at"] = json!(display(e.captured_at));
+                        out[i]["published_at"] = json!(e.published_at.map(display));
+                    }
+                }
+                println!("{out}");
             } else {
                 for entry in log {
-                    println!("{} {:.12} {}", entry.revision, entry.commit, entry.mode);
+                    println!(
+                        "{} {:.12} {} captured_at={} published_at={}",
+                        entry.revision,
+                        entry.commit,
+                        entry.mode,
+                        display(entry.captured_at),
+                        entry
+                            .published_at
+                            .map(display)
+                            .unwrap_or_else(|| "unknown".into())
+                    );
                 }
             }
         }

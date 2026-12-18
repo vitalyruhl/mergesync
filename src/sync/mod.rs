@@ -2,6 +2,8 @@
 pub mod approval;
 pub mod config;
 mod files;
+mod history;
+pub use history::{HistoryEntry, HistoryQuery, TimeField};
 mod push;
 mod repository;
 mod restart;
@@ -82,13 +84,6 @@ pub struct Changes {
     pub added: Vec<String>,
     pub modified: Vec<String>,
     pub deleted: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub struct HistoryEntry {
-    pub revision: usize,
-    pub commit: String,
-    pub mode: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -242,20 +237,11 @@ impl Client<'_> {
     /// Compare local paths and bytes to the last applied snapshot, even offline.
     pub fn diff(&self) -> Result<Changes> {
         let live = files::snapshot(self.project, &self.roots, self.rules)?;
-        let mut old = match self.local_journal()?.and_then(|j| j.base) {
+        let old = match self.local_journal()?.and_then(|j| j.base) {
             Some(id) => Repository(&self.state.join("history.git")).load(&id, self.id)?,
             None => Files::new(),
         };
-        let mut changes = Changes::default();
-        for (name, data) in live {
-            match old.remove(&name) {
-                Some(previous) if previous != data => changes.modified.push(name),
-                None => changes.added.push(name),
-                _ => {}
-            }
-        }
-        changes.deleted = old.into_keys().collect();
-        Ok(changes)
+        Ok(Changes::between(old, &live))
     }
 
     fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
@@ -270,24 +256,6 @@ impl Client<'_> {
             journal.check(&history)?;
         }
         Ok((generation, history))
-    }
-
-    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
-        let (generation, history) = self.checked_timeline()?;
-        Store {
-            path: self.target,
-            id: self.id,
-        }
-        .verify(&generation, &history)?;
-        Ok(history
-            .into_iter()
-            .rev()
-            .map(|item| HistoryEntry {
-                revision: item.revision,
-                commit: item.commit,
-                mode: item.mode,
-            })
-            .collect())
     }
 
     pub fn doctor(&self) -> Result<Report> {
@@ -727,7 +695,9 @@ impl Client<'_> {
                             )?
                         };
                         let mut item = Revision {
-                            schema: 1,
+                            schema: 2,
+                            captured_at: None,
+                            published_at: None,
                             mode: MODE.into(),
                             project: self.id.into(),
                             scope: journal.scope.clone(),
@@ -779,5 +749,20 @@ impl Client<'_> {
             return journal.record(path);
         }
         fail("TARGET_BUSY")
+    }
+}
+
+impl Changes {
+    fn between(mut old: Files, live: &Files) -> Self {
+        let mut changes = Self::default();
+        for (name, data) in live {
+            match old.remove(name) {
+                Some(previous) if previous != *data => changes.modified.push(name.clone()),
+                None => changes.added.push(name.clone()),
+                _ => {}
+            }
+        }
+        changes.deleted = old.into_keys().collect();
+        changes
     }
 }
