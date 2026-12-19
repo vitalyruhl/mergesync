@@ -147,7 +147,7 @@ pub fn receive(args: &[String]) -> Result<bool> {
         let item: super::Revision = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
         let valid = match (item.schema, item.mode.as_str(), item.proof.is_some()) {
             (2, super::MODE, false) => !signed,
-            (3, "SIGNED_PLAINTEXT", true) => true,
+            (3, "SIGNED_PLAINTEXT", true) => signed,
             _ => false,
         };
         if item.project != *id || !valid {

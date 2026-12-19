@@ -198,6 +198,57 @@ impl Profile {
         }
         data
     }
+    fn enable_signing(&mut self, expected: &str) -> Result<Value> {
+        // Persist the key and anchor before replacing the shared marker. A
+        // failed second write leaves ordinary transfers blocked. Only a retry
+        // for the original checkpoint may finish this local transition.
+        let mut unsigned = self.clone();
+        unsigned.signing = None;
+        let (n, head) = unsigned.verified_receipt()?;
+        if head != expected {
+            return fail("SIGNING_CHECKPOINT_MISMATCH");
+        }
+        let client = unsigned.client(None)?;
+        let journal = client
+            .local_journal()?
+            .ok_or(Error::Sync("VERIFIED_HISTORY_REQUIRED"))?;
+        if n == 0 || journal.applied != n {
+            return fail("VERIFIED_HISTORY_REQUIRED");
+        }
+        if journal.applying.is_some()
+            || journal.conflict.is_some()
+            || !journal.pending.is_empty()
+            || journal.recheck.is_some()
+        {
+            return fail("PENDING_WORK");
+        }
+        if let Some(p) = &self.signing {
+            if p.legacy != n
+                || p.pinned != n
+                || p.head != head
+                || p.archive != digest(&encode(&("mergesync/archive/1", &p.public_key, &head))?)
+            {
+                return Err(BAD);
+            }
+            device_key(&self.state, &p.public_key)?;
+        } else {
+            self.signing = Some(Policy::create(&self.state, n, head.clone())?);
+            self.persist(true)?;
+        }
+        if unsigned.verified_receipt()? != (n, head.clone()) {
+            return fail("SIGNING_CHECKPOINT_MISMATCH");
+        }
+        Store {
+            signing: self.signing.as_ref(),
+            path: client.target,
+            id: client.id,
+        }
+        .seal_legacy()?;
+        if self.verified_receipt()? != (n, head.clone()) {
+            return fail("SIGNING_CHECKPOINT_MISMATCH");
+        }
+        Ok(self.signing_report(n, &head))
+    }
     pub fn signing_command(&mut self, args: &[&str]) -> Result<Value> {
         if let ["status"] = args {
             let (n, head) = self.verified_receipt()?;
@@ -236,7 +287,8 @@ impl Profile {
                     .trusted
                     .insert(key.to_string());
             }
-            ["enable", expected] | ["revoke", _, expected] | ["rotate", expected] => {
+            ["enable", expected] => return self.enable_signing(expected),
+            ["revoke", _, expected] | ["rotate", expected] => {
                 let (n, head) = self.verified_receipt()?;
                 if head != *expected {
                     return fail("SIGNING_CHECKPOINT_MISMATCH");
@@ -250,25 +302,17 @@ impl Profile {
                 }) {
                     return fail("PENDING_WORK");
                 }
-                if args[0] == "enable" {
-                    self.require_unsigned()?;
-                    if n == 0 || journal.as_ref().map(|j| j.applied) != Some(n) {
-                        return fail("VERIFIED_HISTORY_REQUIRED");
-                    }
-                    self.signing = Some(Policy::create(&self.state, n, head)?);
-                } else {
-                    let p = self.signing.as_mut().ok_or(BAD)?;
-                    if args[0] == "rotate" {
-                        let new = new_device_key(&self.state)?;
-                        p.trusted.remove(&p.public_key);
-                        p.trusted.insert(new.clone());
-                        p.public_key = new;
-                    } else if args[1] == p.public_key || !p.trusted.remove(args[1]) {
-                        return Err(BAD);
-                    }
-                    p.pinned = n;
-                    p.head = head;
+                let p = self.signing.as_mut().ok_or(BAD)?;
+                if args[0] == "rotate" {
+                    let new = new_device_key(&self.state)?;
+                    p.trusted.remove(&p.public_key);
+                    p.trusted.insert(new.clone());
+                    p.public_key = new;
+                } else if args[1] == p.public_key || !p.trusted.remove(args[1]) {
+                    return Err(BAD);
                 }
+                p.pinned = n;
+                p.head = head;
             }
             _ => return Err(BAD),
         }

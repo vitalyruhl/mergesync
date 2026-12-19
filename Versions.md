@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.8 (unreleased)
+
+Converting an existing archive to signed mode now replaces its marker before reporting success. This prevents a second legacy client from publishing before the first signed change. Earlier snapshots remain unsigned. See [transition and recovery](docs/workflows/signed.md#existing-unsigned-archives). Exchange operations now explicitly release their file lock when they finish.
+
 ## 0.3.0-dev.7 (unreleased)
 
 Corrected CLI help and MCP descriptions for signed and unsigned profiles. Signed history now includes the public key in `signer`. No archive format change from dev.6.

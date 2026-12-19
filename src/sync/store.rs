@@ -231,6 +231,32 @@ impl Store<'_> {
         self.lineage().map(|_| ())
     }
 
+    // A profile-only conversion still lets an independent older client write
+    // up to the first signed revision. Change the marker before reporting success.
+    // The operator must quiesce all writers, including disconnected peers.
+    pub fn seal_legacy(&self) -> Result<()> {
+        let policy = self.signing.ok_or(INVALID)?;
+        if policy.legacy == 0 {
+            return Err(INVALID);
+        }
+        directory(self.path)?;
+        let path = self.path.join(MARKER);
+        // The first verified manifest is immutable across this transition.
+        // Windows cannot replace a marker held open by the converting process.
+        let guard = open_single_file(&self.path.join("0000000000000001.json"))?;
+        guard.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
+        let mut marker: Marker = serde_json::from_slice(&read(&path)?).map_err(|_| INVALID)?;
+        if marker != Marker::new(self.id) {
+            return fail("SIGNING_TARGET_MISMATCH");
+        }
+        marker.schema = 3;
+        marker.mode = "SIGNED_PLAINTEXT".into();
+        marker.lineage = Some(policy.archive.clone());
+        save(&path, &encode(&marker)?, true)?;
+        guard.unlock()?;
+        self.check()
+    }
+
     // The pinned WSL bridge only moves bytes. The Linux client owns trust.
     #[cfg(windows)]
     pub fn transport_is_signed(&self) -> Result<bool> {
@@ -254,9 +280,6 @@ impl Store<'_> {
         let marker: Marker =
             serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
         if let Some(policy) = self.signing {
-            if policy.legacy > 0 && marker == Marker::new(self.id) {
-                return Ok(None);
-            }
             if marker.schema == 3
                 && marker.project == self.id
                 && marker.mode == "SIGNED_PLAINTEXT"

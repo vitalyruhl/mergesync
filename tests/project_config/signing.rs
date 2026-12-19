@@ -116,6 +116,50 @@ fn rotation_and_revocation_preserve_only_pinned_history() {
 }
 
 #[test]
+fn conversion_blocks_an_independent_legacy_writer_before_next_publish() {
+    let l = Lab::new();
+    l.init();
+    l.success("alpha", &["sync"]);
+    l.success("beta", &["init", "--id", "lab", "--root", "notes"]);
+    let target = l.dir("exchange");
+    l.success(
+        "beta",
+        &["remote", "add", "origin", target.to_str().unwrap()],
+    );
+    l.success("beta", &["restore"]);
+    let h = info(&l, "alpha");
+    let enable = ["signing", "enable", h["head"].as_str().unwrap()];
+    let marker = target.join("mergesync.json");
+    let original = fs::read(&marker).unwrap();
+    let record = target.join("0000000000000001.json");
+    let prefix = fs::read(&record).unwrap();
+    let issued = cmd(&l, "alpha", &enable);
+    fs::write(l.dir("beta/notes/next.md"), "stale").unwrap();
+    assert!(!l.run("beta", &["sync"]).status.success());
+    assert!(!target.join("0000000000000002.json").exists());
+    assert_eq!(fs::read(&record).unwrap(), prefix);
+    let sealed = fs::read(&marker).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&sealed).unwrap()["mode"],
+        "SIGNED_PLAINTEXT"
+    );
+    // Simulate interruption between the local profile and marker writes.
+    fs::write(&marker, original).unwrap();
+    assert!(!l.run("alpha", &["sync"]).status.success());
+    assert!(
+        !l.run("alpha", &["signing", "enable", "stale"])
+            .status
+            .success()
+    );
+    assert_eq!(cmd(&l, "alpha", &enable), issued);
+    assert_eq!(fs::read(&marker).unwrap(), sealed);
+    assert_eq!(info(&l, "alpha"), issued);
+    fs::write(l.dir("alpha/notes/new.md"), "signed").unwrap();
+    assert_eq!(cmd(&l, "alpha", &["sync"])["revision"], 2);
+    assert!(!l.run("alpha", &enable).status.success());
+}
+
+#[test]
 fn unsigned_history_requires_a_reviewed_transition() {
     let l = Lab::new();
     l.init();

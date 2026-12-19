@@ -337,6 +337,24 @@ impl<'a> Options<'a> {
     }
 }
 
+// On Unix a concurrent fork can retain an open file description until exec.
+// Release the lock at operation end, even when another handle survives.
+struct ExchangeLock(fs::File);
+
+impl ExchangeLock {
+    fn acquire(state: &Path) -> Result<Self> {
+        let file = selection::open_single_file(&state.join("client.lock"))?;
+        file.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for ExchangeLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Run one CLI operation. No shared metadata can supply local trust or paths.
 pub fn run(args: &[String]) -> Result<Value> {
     let (operation, rest) = args.split_first().ok_or(USAGE)?;
@@ -347,8 +365,7 @@ pub fn run(args: &[String]) -> Result<Value> {
     }
     let state = root(state)?;
     private(&state.metadata()?)?;
-    let lock = selection::open_single_file(&state.join("client.lock"))?;
-    lock.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
+    let _lock = ExchangeLock::acquire(&state)?;
     let mut config: Config = serde_json::from_slice(&read(
         &state.join("state.json"),
         ARTIFACT_LIMIT + 128 * 1024,

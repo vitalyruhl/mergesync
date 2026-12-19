@@ -77,7 +77,10 @@ impl Routes {
 
     // Retain the selected lock through the operation. Read each other trusted
     // state while locked to check that route identities still match the pins.
-    fn inspect(path: &Path, selected: Option<&str>) -> Result<(Self, Option<(fs::File, Config)>)> {
+    fn inspect(
+        path: &Path,
+        selected: Option<&str>,
+    ) -> Result<(Self, Option<(ExchangeLock, Config)>)> {
         root(path.parent().ok_or(Error::UnsafePath)?)?;
         selection::validate_name(
             path.file_name()
@@ -107,8 +110,7 @@ impl Routes {
             let state = root(&route.state)?;
             reserve(&mut used, &state)?;
             private(&state.metadata()?)?;
-            let lock = selection::open_single_file(&state.join("client.lock"))?;
-            lock.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
+            let lock = ExchangeLock::acquire(&state)?;
             let config: Config = serde_json::from_slice(&read(
                 &state.join("state.json"),
                 ARTIFACT_LIMIT + 128 * 1024,
@@ -306,6 +308,22 @@ fn check_tree(snapshot: &Snapshot, target: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_operation_unlocks_even_if_a_process_inherited_the_handle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("client.lock");
+        fs::write(&path, b"").unwrap();
+        let lock = ExchangeLock::acquire(tmp.path()).unwrap();
+        let inherited = lock.0.try_clone().unwrap();
+        assert!(ExchangeLock::acquire(tmp.path()).is_err());
+        drop(lock);
+        selection::open_single_file(&path)
+            .unwrap()
+            .try_lock()
+            .unwrap();
+        drop(inherited);
+    }
 
     #[test]
     fn config_under_target_rejected_and_repeat_requires_exact_tree() {

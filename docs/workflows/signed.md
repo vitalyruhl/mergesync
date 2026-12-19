@@ -51,7 +51,15 @@ Rotation creates a fresh key. Old local key files remain private and require sep
 
 Previous profiles keep their current behavior. To create a deliberately unsigned archive from a new ordinary profile, use `mergesync remote add origin "ARCHIVE_PATH" --init --unsigned` on trusted storage. The legacy explicit `init --target` command stays unsigned.
 
-For a coordinated transition, use a copy first. Stop every writer and preserve the original archive, profiles and state. On one fully caught-up client with nonempty, uninterrupted history, verify the files, review `mergesync signing status --json`, then run `mergesync signing enable HEAD`. Publish one reviewed change. Send the resulting public details to each other device independently. Use fresh profiles on those devices and append the exact `legacy` count as a fifth argument to `signing join` after the public key. Preserve old clients offline. The old prefix stays unsigned. Any additional unsigned revision fails verification. Older clients may still write to a legacy marker and disrupt the transition. Prevent their access before proceeding.
+Use dev.8 or later for a coordinated transition. Test on independent copies first. Keep dev.6 and dev.7 conversion experiments isolated. Those versions left the unsigned archive marker in place, allowing an independent older client to publish before the first signed change.
+
+1. Stop every writer and close old MCP sessions. Preserve matching copies of the archive, profiles, private state and working files. Upgrade all clients and helpers. Confirm the exact project, selection, target and latest history independently.
+2. On one fully caught-up client with nonempty, uninterrupted history, verify the files and review `mergesync signing status --json`. Keep the old selection. Changing the nested ignore policy requires a separate review.
+3. Run `mergesync signing enable HEAD` with that verified head. Confirm `SIGNED_PLAINTEXT`, the same head and a `legacy` count equal to the prior revision count. The client stores its local policy, then atomically replaces the archive marker. An older client with a separate profile will reject the updated archive.
+4. The prefix remains unsigned. A push without changes creates no revision. After the next reviewed change, check the new entry's signer with `mergesync history --json`. Verify the original prefix is unchanged.
+5. Send the verified public details to each other device independently. Use fresh profiles on those devices and append the exact `legacy` count as a fifth argument to `signing join` after the public key. Keep old clients offline.
+
+If interrupted, keep writers paused. First check `signing status --json`. If the local policy was saved but the marker is still unsigned, ordinary transfers fail. After verifying the same original history and checkpoint, retry `signing enable HEAD` with the original head on that same client. Do not edit the marker by hand. On drift or a missing key, preserve all newer work separately and recover the matched set from the backup.
 
 ## Trust boundaries and recovery
 
