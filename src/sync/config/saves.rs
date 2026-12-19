@@ -68,7 +68,12 @@ impl Profile {
         if !self.roots.iter().any(|r| Path::new(&root).starts_with(r)) {
             return fail("UNAPPROVED_ROOT");
         }
-        let files = files::snapshot(&self.project, &[&root], self.rules.as_deref())?;
+        let files = files::snapshot(
+            &self.project,
+            &[&root],
+            self.rules.as_deref(),
+            self.includes_nested(),
+        )?;
         let prefix = format!("{root}/");
         let contents = files
             .into_iter()

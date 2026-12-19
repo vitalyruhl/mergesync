@@ -19,10 +19,12 @@ Project setup:
   mergesync remote migrate NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync remote reseed NAME NEW_PATH (--dry-run | --dangerous-reseed --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
+  mergesync config check | config upgrade --dry-run | config upgrade legacy|include
   mergesync config set require_UAC true|false    requires the installed approval helper
 
 In a configured project or subdirectory:
   mergesync status | diff | doctor
+  mergesync clean scan | clean preview
   mergesync history | log [--since DATE] [--until DATE] [--limit N] [--local]
       [--last 2 weeks | --last 3h] [--time-field captured_at|published_at]
   mergesync history --revision N | --compare FROM TO
@@ -206,7 +208,9 @@ impl<'a> Args<'a> {
                 "--init" if cmd == "remote" && !a.create => a.create = true,
                 "--once" if cmd == "save" && !a.once && !a.always => a.once = true,
                 "--always" if cmd == "save" && !a.once && !a.always => a.always = true,
-                "--dry-run" if matches!(cmd, "remote" | "save") && !a.dry_run => a.dry_run = true,
+                "--dry-run" if matches!(cmd, "remote" | "save" | "config") && !a.dry_run => {
+                    a.dry_run = true
+                }
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
@@ -339,6 +343,44 @@ fn project_command(
                 println!("{}\t{}", remote.name, remote.target.display());
             }
         }
+        ("clean", [mode @ ("scan" | "preview")]) => print_value(
+            &profile.clean_report(*mode == "preview").map_err(failure)?,
+            as_json,
+        ),
+        ("config", ["upgrade"]) if !args.dry_run => {
+            use std::io::{self, IsTerminal, Write};
+            let preview = profile.upgrade_preview().map_err(failure)?;
+            print_value(&preview, as_json);
+            if as_json || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+                return Ok(());
+            }
+            eprint!(
+                "Nested .syncignore files: keep legacy exclusions, include as data for compatible peers, or cancel [legacy/include/cancel]? "
+            );
+            io::stderr().flush().map_err(|_| (1, "IO_ERROR"))?;
+            let mut answer = String::new();
+            io::stdin()
+                .read_line(&mut answer)
+                .map_err(|_| (1, "IO_ERROR"))?;
+            let include = match answer.trim() {
+                "include" => true,
+                "legacy" => false,
+                _ => return Ok(()),
+            };
+            profile
+                .upgrade(include, Some(&preview["review"]))
+                .map_err(failure)?;
+            println!("SAVED");
+        }
+        ("config", ["upgrade"]) if args.dry_run => {
+            print_value(&profile.upgrade_preview().map_err(failure)?, as_json)
+        }
+        ("config", ["upgrade", choice @ ("legacy" | "include")]) => {
+            profile
+                .upgrade(*choice == "include", None)
+                .map_err(failure)?;
+            print_value(&json!("SAVED"), as_json);
+        }
         ("config", [] | ["list"]) => print_value(&json!(profile), as_json),
         ("config", ["get", key]) => {
             let value = json!(profile);
@@ -441,7 +483,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
             return Ok(());
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
-        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save" => {}
+        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save"
+        | "clean" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -450,6 +493,9 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Err(USAGE);
     }
     if a.dangerous && (a.explicit() || !a.words.is_empty() || a.force) {
+        return Err(USAGE);
+    }
+    if cmd == "config" && a.dry_run && a.words.as_slice() != ["upgrade"] {
         return Err(USAGE);
     }
     if cmd == "remote" {
@@ -554,6 +600,10 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         return Ok(());
     }
+    if configured && cmd == "config" && a.words.as_slice() == ["check"] {
+        print_value(&Profile::diagnose().map_err(failure)?, json);
+        return Ok(());
+    }
     let mut profile = if configured {
         Some(Profile::load().map_err(failure)?)
     } else {
@@ -582,10 +632,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
     };
     let client = if let Some(profile) = &profile {
         if cmd == "status" && profile.remote.is_none() {
-            let roots = profile.roots.iter().map(String::as_str).collect::<Vec<_>>();
-            let local =
-                mergesync::status_with_rules(&profile.project, &roots, profile.rules.as_deref())
-                    .map_err(failure)?;
+            let local = profile.selected_status().map_err(failure)?;
             display(local, as_json);
             return Ok(());
         }
@@ -596,6 +643,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             project: a.project.ok_or(USAGE)?,
             roots: a.roots,
             rules: a.rules,
+            nested_ignore: false,
             state: a.state.ok_or(USAGE)?,
             target: a.target.ok_or(USAGE)?,
         }

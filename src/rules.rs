@@ -17,8 +17,12 @@ pub(crate) struct Patterns {
 }
 
 impl NameRules {
-    pub fn load(extra: Option<&str>) -> Result<Self, Error> {
+    pub fn load(extra: Option<&str>, nested: bool) -> Result<Self, Error> {
         let mut rules = Self::parse(include_str!("../config/selection.json"))?;
+        // Only relax the bundled rule. Additional local exclusions always win.
+        if nested {
+            rules.excluded.names.retain(|name| name != ".syncignore");
+        }
         if let Some(json) = extra {
             let additional = Self::parse(json)?;
             rules.excluded.extend(additional.excluded);

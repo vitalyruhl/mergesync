@@ -47,7 +47,12 @@ impl Profile {
         if journal.applied == 0 || journal.base.is_none() {
             return fail("ESTABLISHED_CLIENT_REQUIRED");
         }
-        let live = files::snapshot(client.project, &client.roots, client.rules)?;
+        let live = files::snapshot(
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+        )?;
         if live.is_empty()
             || client
                 .roots

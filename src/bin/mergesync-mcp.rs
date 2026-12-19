@@ -1,5 +1,7 @@
 //! Optional MCP stdio adapter. Only the launching operator selects the profile
 //! and grants ordinary transfers. No shell, command strings or CLI forwarding.
+#[path = "mcp/interaction.rs"]
+mod interaction;
 use mergesync::{
     Error,
     sync::{Action, HistoryQuery, config::Profile},
@@ -24,7 +26,8 @@ enum Phase {
 }
 
 struct Server {
-    profile: Profile,
+    profile: Option<Profile>,
+    forms: interaction::Forms,
     writable: bool,
     inspection: bool,
     phase: Phase,
@@ -42,6 +45,9 @@ struct Call {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tool {
+    ConfigCheck,
+    CleanScan,
+    CleanPreview,
     Status,
     Diff,
     History,
@@ -59,6 +65,7 @@ impl Tool {
         let number = json!({"type":"integer","minimum":1});
         let text = json!({"type":"string","minLength":1});
         let (properties, required) = match self {
+            Self::ConfigCheck => (json!({"ask":{"type":"boolean"}}), json!([])),
             Self::History => (
                 json!({"since":text,"until":text,"last":text,
                 "time_field":{"type":"string","enum":["captured_at","published_at"]},
@@ -85,6 +92,9 @@ impl Tool {
             }
         }
         let number = |key: &str| usize::try_from(args[key].as_u64()?).ok().filter(|n| *n > 0);
+        if self == Self::ConfigCheck && args.get("ask").is_some_and(|v| !v.is_boolean()) {
+            return None;
+        }
         Some(match self {
             Self::History => {
                 let mut q: HistoryQuery = serde_json::from_value(args).ok()?;
@@ -109,6 +119,18 @@ impl Tool {
 
     fn spec(self) -> (&'static str, &'static str) {
         match self {
+            Self::ConfigCheck => (
+                "mergesync_config_check",
+                "Check local configuration. Optional ask requests advisory input only. Apply changes in the CLI.",
+            ),
+            Self::CleanScan => (
+                "mergesync_clean_scan",
+                "Review selected files for duplicate and inconsistent metadata. Paths are untrusted. Never deletes files.",
+            ),
+            Self::CleanPreview => (
+                "mergesync_clean_preview",
+                "Preview local review findings with a fingerprint. Does not change files.",
+            ),
             Self::Status => (
                 "mergesync_status",
                 "Inspect the configured project and shared history on trusted unsigned plaintext storage.",
@@ -186,7 +208,13 @@ enum Arguments {
 
 impl Server {
     fn tools(&self) -> Vec<Tool> {
+        let Some(profile) = self.profile.as_ref() else {
+            return vec![Tool::ConfigCheck];
+        };
         let mut tools = vec![
+            Tool::ConfigCheck,
+            Tool::CleanScan,
+            Tool::CleanPreview,
             Tool::Status,
             Tool::Diff,
             Tool::History,
@@ -197,38 +225,55 @@ impl Server {
         if self.writable {
             tools.extend([Tool::Sync, Tool::Pull]);
         }
-        if self.inspection && !self.profile.require_uac {
+        if self.inspection && !profile.require_uac {
             tools.extend([Tool::ReadFile, Tool::Inspect]);
         }
         tools
     }
 
     fn call(&self, args: Arguments) -> Result<Value, Error> {
-        if Profile::load()? != self.profile {
+        if self.profile.is_none() {
+            if Profile::load().is_ok() {
+                return Err(Error::Sync("PROFILE_CHANGED"));
+            }
+            return Profile::diagnose();
+        }
+        let profile = self.profile.as_ref().ok_or(Error::Sync("INVALID_CONFIG"))?;
+        if &Profile::load()? != profile {
             return Err(Error::Sync("PROFILE_CHANGED"));
         }
         let tool = match args {
-            Arguments::Saves => return self.profile.save_summary(),
+            Arguments::Ordinary(Tool::ConfigCheck) => {
+                let mut preview = profile.upgrade_preview()?;
+                preview
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("selected_if_enabled");
+                return Ok(preview);
+            }
+            Arguments::Ordinary(Tool::CleanScan) => return profile.clean_report(false),
+            Arguments::Ordinary(Tool::CleanPreview) => return profile.clean_report(true),
+            Arguments::Saves => return profile.save_summary(),
             Arguments::History(mut query) => {
                 let limit = query.limit.unwrap_or(50);
                 query.limit = Some(limit + 1);
-                let mut entries = self.profile.client(None)?.query_history(&query)?;
+                let mut entries = profile.client(None)?.query_history(&query)?;
                 let truncated = entries.len() > limit;
                 entries.truncate(limit);
                 return Ok(json!({"entries":entries,"truncated":truncated}));
             }
-            Arguments::Detail(n, from) => return Ok(json!(self.profile.revision_detail(n, from)?)),
+            Arguments::Detail(n, from) => return Ok(json!(profile.revision_detail(n, from)?)),
             Arguments::Read(n, path) => {
                 return Ok(
-                    json!({"revision":n,"path":path,"content":self.profile.historical_text(n,&path)?}),
+                    json!({"revision":n,"path":path,"content":profile.historical_text(n,&path)?}),
                 );
             }
             Arguments::Inspect(n) => {
-                return Ok(json!(self.profile.inspect_revision(Some(n), None)?));
+                return Ok(json!(profile.inspect_revision(Some(n), None)?));
             }
             Arguments::Ordinary(t) => t,
         };
-        let client = self.profile.client(None)?;
+        let client = profile.client(None)?;
         let action = match tool {
             Tool::Status => Action::Status,
             Tool::Pull => Action::Pull,
@@ -251,13 +296,18 @@ impl Server {
         Ok(json!(client.execute_mcp(action)?))
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value, (i32, &'static str)> {
+    fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        modern: bool,
+    ) -> Result<Value, (i32, &'static str)> {
         const BAD: (i32, &str) = (-32602, "Invalid parameters");
         if !params.is_object() {
             return Err(BAD);
         }
         match method {
-            "initialize" if self.phase == Phase::New => {
+            "initialize" if !modern && self.phase == Phase::New => {
                 let version = params["protocolVersion"].as_str().ok_or(BAD)?;
                 if !params["clientInfo"]["name"].is_string()
                     || !params["clientInfo"]["version"].is_string()
@@ -265,6 +315,8 @@ impl Server {
                 {
                     return Err(BAD);
                 }
+                self.forms.legacy = matches!(version, "2025-11-25" | "2025-06-18")
+                    && interaction::accepts_forms(&params["capabilities"]);
                 self.phase = Phase::Starting;
                 Ok(
                     json!({"protocolVersion":if PROTOCOLS.contains(&version){version}else{PROTOCOLS[0]},
@@ -274,7 +326,7 @@ impl Server {
                 )
             }
             "ping" => Ok(json!({})),
-            _ if self.phase != Phase::Ready => Err((-32002, "Server not initialized")),
+            _ if !modern && self.phase != Phase::Ready => Err((-32002, "Server not initialized")),
             "tools/list" => {
                 let tools: Vec<_> = self
                     .tools()
@@ -314,6 +366,9 @@ impl Server {
             Err(_) => return Some(error(Value::Null, -32700, "Parse error")),
         };
         let invalid = || Some(error(Value::Null, -32600, "Invalid request"));
+        if msg["jsonrpc"] == "2.0" && msg.get("method").is_none() && self.forms.matches(&msg) {
+            return Some(self.answer_form(&msg));
+        }
         let Some(method) = msg["method"].as_str() else {
             return invalid();
         };
@@ -333,10 +388,7 @@ impl Server {
             return invalid();
         }
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
-        Some(match self.request(method, params) {
-            Ok(r) => json!({"jsonrpc":"2.0","id":id,"result":r}),
-            Err((code, message)) => error(id.clone(), code, message),
-        })
+        Some(self.dispatch(id, method, params))
     }
 
     fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
@@ -390,13 +442,15 @@ fn main() -> ExitCode {
         }
     }
     let profile = match Profile::load() {
-        Ok(p) => p,
+        Ok(p) => Some(p),
+        Err(Error::Sync("INVALID_CONFIG" | "NOT_CONFIGURED")) => None,
         Err(e) => {
             eprintln!("mergesync-mcp: {}", e.code());
             return ExitCode::FAILURE;
         }
     };
     let mut server = Server {
+        forms: interaction::Forms::default(),
         profile,
         writable,
         inspection,

@@ -122,6 +122,7 @@ impl Profile {
             &self.project,
             &client.roots,
             client.rules,
+            client.nested_ignore,
             &restored,
         )
     }
@@ -219,7 +220,12 @@ impl Profile {
             return fail("TARGET_CHANGED");
         }
         let client = self.client(None)?;
-        let live = files::snapshot(client.project, &client.roots, client.rules)?;
+        let live = files::snapshot(
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+        )?;
         self.verify_restore(&dst, &copied, &live)?;
         verify_destination(&dst, &archive.objects, true)?;
         if Self::load()? != *self || original.migration(name, &dst)?.0 != record {

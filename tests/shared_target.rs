@@ -26,6 +26,7 @@ fn race(parent: &Path) {
         target: target.path(),
         roots: vec!["notes"],
         rules: None,
+        nested_ignore: false,
     };
     let right = Client {
         project: &b,

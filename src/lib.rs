@@ -95,9 +95,18 @@ pub fn status_with_rules(
     roots: &[&str],
     extra: Option<&Path>,
 ) -> Result<Status, Error> {
+    selected_status(project, roots, extra, false)
+}
+
+fn selected_status(
+    project: &Path,
+    roots: &[&str],
+    extra: Option<&Path>,
+    nested: bool,
+) -> Result<Status, Error> {
     let project = selection::project_directory(project)?;
     let json = extra.map(selection::local_rules).transpose()?;
-    let names = rules::NameRules::load(json.as_deref())?;
+    let names = rules::NameRules::load(json.as_deref(), nested)?;
     let mut result = Status {
         selection: Selection::NeedsRoots,
         files: Vec::new(),

@@ -3,9 +3,8 @@ use super::{
     store::{read, save},
 };
 use crate::{
-    Selection,
+    Selection, selected_status,
     selection::{directory, validate_name},
-    status_with_rules,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,8 +13,13 @@ use std::{
     process::Command,
 };
 
-pub(super) fn snapshot(dir: &Path, roots: &[&str], rules: Option<&Path>) -> Result<Files> {
-    let status = status_with_rules(dir, roots, rules)?;
+pub(super) fn snapshot(
+    dir: &Path,
+    roots: &[&str],
+    rules: Option<&Path>,
+    nested: bool,
+) -> Result<Files> {
+    let status = selected_status(dir, roots, rules, nested)?;
     if status.selection != Selection::Ready {
         return fail("SELECTION_REQUIRED");
     }
@@ -37,9 +41,10 @@ pub(super) fn validate(
     project: &Path,
     roots: &[&str],
     rules: Option<&Path>,
+    nested: bool,
     files: &Files,
 ) -> Result<()> {
-    validate_snapshot(state, project, roots, rules, files)?;
+    validate_snapshot(state, project, roots, rules, nested, files)?;
     check_spelling(project, files)
 }
 
@@ -48,6 +53,7 @@ pub(super) fn validate_snapshot(
     project: &Path,
     roots: &[&str],
     rules: Option<&Path>,
+    nested: bool,
     files: &Files,
 ) -> Result<()> {
     let tmp = tempfile::tempdir_in(state)?;
@@ -75,7 +81,7 @@ pub(super) fn validate_snapshot(
             return Err(Error::UnsafePath);
         }
     }
-    if snapshot(dir, roots, rules)? != *files {
+    if snapshot(dir, roots, rules, nested)? != *files {
         return fail("SCOPE_CHANGED");
     }
     Ok(())

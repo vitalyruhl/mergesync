@@ -1,9 +1,11 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
+mod clean;
 mod inspection;
 mod migrate;
 mod reseed;
 mod saves;
+mod upgrade;
 pub use saves::SaveOutcome;
 mod switch;
 pub(super) use inspection::history_scratch;
@@ -14,7 +16,7 @@ use super::{
     Client, Error, Journal, Result, Store, approval, digest, fail, read, save, separate,
     target_path, validate_id,
 };
-use crate::{selection, status_with_rules};
+use crate::selection;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -37,6 +39,8 @@ pub struct Profile {
     pub roots: Vec<String>,
     pub state: PathBuf,
     pub rules: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nested_ignore: Option<bool>,
     pub remote: Option<Remote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     saves: Vec<saves::SaveRule>,
@@ -111,15 +115,27 @@ pub(super) fn check_cutover(state: &Path) -> Result<()> {
 fn discover(explicit: Option<&Path>, initializing: bool) -> Result<(PathBuf, PathBuf)> {
     let base = home()?;
     let cwd = selection::project_directory(explicit.unwrap_or(Path::new(".")))?;
+    let mut markers = Vec::new();
     for dir in cwd.ancestors() {
         let file = binding(&base, dir)?;
-        if approval::active(dir)?
-            || file.try_exists()?
-            || explicit.is_some()
-            || marker(dir, ".git")?
-            || marker(dir, ".syncignore")?
-        {
+        let bound = approval::active(dir)? || file.try_exists()?;
+        if bound || explicit.is_some() || marker(dir, ".git")? {
+            if !markers.is_empty() {
+                if !bound {
+                    return fail("NOT_CONFIGURED");
+                }
+                let parent = Profile::read_profile(dir.to_owned(), file.clone())?;
+                if !parent.covers_markers(&markers)? {
+                    return fail("NOT_CONFIGURED");
+                }
+            }
             return Ok((dir.to_owned(), file));
+        }
+        if marker(dir, ".syncignore")? {
+            if initializing {
+                return Ok((dir.to_owned(), file));
+            }
+            markers.push(dir.join(".syncignore"));
         }
     }
     if initializing {
@@ -231,6 +247,7 @@ impl Profile {
         separate(&project, &state)?;
         let mut profile = Self {
             schema: 1,
+            nested_ignore: None,
             id,
             project,
             state,
@@ -278,6 +295,7 @@ impl Profile {
             || bound.state != client.state
             || bound.target != client.target
             || bound.rules != client.rules
+            || bound.nested_ignore != client.nested_ignore
             || bound.roots != client.roots
         {
             return fail("PROTECTED_BINDING_REQUIRED");
@@ -305,8 +323,10 @@ impl Profile {
         if protected {
             profile.policy_hash = Some(digest(&bytes));
         }
-        if profile.schema != 1
-            || !profile.project.is_absolute()
+        if !matches!(
+            (profile.schema, profile.nested_ignore),
+            (1, None) | (2, Some(_))
+        ) || !profile.project.is_absolute()
             || !profile.state.is_absolute()
             || !matches!(profile.format.as_str(), "short" | "json")
             || profile.rules.as_ref().is_some_and(|p| !p.is_absolute())
@@ -354,8 +374,7 @@ impl Profile {
     }
 
     fn check_selection(&self) -> Result<()> {
-        let roots = self.roots.iter().map(String::as_str).collect::<Vec<_>>();
-        status_with_rules(&self.project, &roots, self.rules.as_deref())?;
+        self.selected_status()?;
         let journal = self.state.join("journal.json");
         if journal.try_exists()? {
             selection::project_directory(&self.state)?;
@@ -378,6 +397,7 @@ impl Profile {
             target,
             roots: self.roots.iter().map(String::as_str).collect(),
             rules: self.rules.as_deref(),
+            nested_ignore: self.includes_nested(),
         }
     }
 

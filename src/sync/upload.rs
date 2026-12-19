@@ -220,6 +220,7 @@ mod tests {
             target: store.path,
             roots: vec!["notes"],
             rules: None,
+            nested_ignore: false,
         };
         client.execute(Action::Sync).unwrap();
         let journal = state.path().join("journal.json");

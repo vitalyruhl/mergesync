@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.1 (unreleased)
+
+Opt-in [nested policy recovery](docs/settings.md#nested-policies-and-upgrades-in-030-dev1), local configuration diagnostics and [read-only clean reports](docs/settings.md#reviewing-selected-notes). The optional [MCP preview](docs/mcp.md#development-preview-of-configuration-decisions) adds advisory forms and a structured fallback. Existing selections stay unchanged until explicitly upgraded. New selection histories and schema 2 local profiles require compatible clients. Storage is still unsigned plaintext.
+
 ## [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0)
 
 This release adds optional MCP tools, timestamped history, one-way local saves, archive migration and recovery, and cleanup of interrupted uploads. Windows x64 and Ubuntu 24.04 AMD64 packages support CLI-only use. Follow the [upgrade guide](docs/installation.md#upgrade-to-v020) before the first sync. Storage remains unsigned plaintext.

@@ -58,6 +58,7 @@ pub struct Client<'a> {
     pub project: &'a Path,
     pub roots: Vec<&'a str>,
     pub rules: Option<&'a Path>,
+    pub nested_ignore: bool,
     pub state: &'a Path,
     pub target: &'a Path,
 }
@@ -236,7 +237,7 @@ impl Client<'_> {
 
     /// Compare local paths and bytes to the last applied snapshot, even offline.
     pub fn diff(&self) -> Result<Changes> {
-        let live = files::snapshot(self.project, &self.roots, self.rules)?;
+        let live = files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?;
         let old = match self.local_journal()?.and_then(|j| j.base) {
             Some(id) => Repository(&self.state.join("history.git")).load(&id, self.id)?,
             None => Files::new(),
@@ -279,6 +280,14 @@ impl Client<'_> {
         roots.dedup();
         let policy = read(&self.project.join(".syncignore"))?;
         let rules = self.rules.map(selection::local_rules).transpose()?;
+        if self.nested_ignore {
+            return Ok(digest(&encode(&(
+                "nested-ignore-v1",
+                roots,
+                policy,
+                rules,
+            ))?));
+        }
         Ok(digest(&encode(&(roots, policy, rules))?))
     }
 
@@ -345,7 +354,13 @@ impl Client<'_> {
             config::check_cutover(&state)?;
             if configured {
                 let active = config::Profile::load()?;
-                if active.state != state || active.client(None)?.target != target {
+                if active.state != state
+                    || active.client(None)?.target != target
+                    || active.includes_nested() != self.nested_ignore
+                    || active.rules.as_deref() != self.rules
+                    || active.id != self.id
+                    || active.roots != self.roots
+                {
                     return fail("PROFILE_CHANGED");
                 }
                 if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
@@ -356,7 +371,7 @@ impl Client<'_> {
         } else {
             None
         };
-        let live = files::snapshot(&project, &self.roots, self.rules)?;
+        let live = files::snapshot(&project, &self.roots, self.rules, self.nested_ignore)?;
         let scope = self.scope()?;
         let mut journal: Journal = if let Some(j) = self.local_journal()? {
             if mcp
@@ -612,9 +627,16 @@ impl Client<'_> {
                 return fail("SOURCE_CHANGED");
             }
         }
-        files::validate(self.state, self.project, &self.roots, self.rules, &after)?;
+        files::validate(
+            self.state,
+            self.project,
+            &self.roots,
+            self.rules,
+            self.nested_ignore,
+            &after,
+        )?;
         files::apply(self.project, live, &after)?;
-        if files::snapshot(self.project, &self.roots, self.rules)? != after {
+        if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)? != after {
             return fail("APPLY_INCOMPLETE");
         }
         journal.finish(
@@ -683,6 +705,7 @@ impl Client<'_> {
                             self.project,
                             &self.roots,
                             self.rules,
+                            self.nested_ignore,
                             &merged,
                         )?;
                         let commit = if tip.as_deref() == base {
@@ -732,8 +755,17 @@ impl Client<'_> {
                 continue;
             }
             if remote != *live {
-                files::validate(self.state, self.project, &self.roots, self.rules, &remote)?;
-                if files::snapshot(self.project, &self.roots, self.rules)? != *live {
+                files::validate(
+                    self.state,
+                    self.project,
+                    &self.roots,
+                    self.rules,
+                    self.nested_ignore,
+                    &remote,
+                )?;
+                if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?
+                    != *live
+                {
                     return fail("SOURCE_CHANGED");
                 }
                 journal.applying = Some(Apply {

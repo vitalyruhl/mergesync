@@ -188,7 +188,7 @@ fn read_only_tools_bound_to_configured_selection() {
         r[0]["result"]["serverInfo"]["version"],
         env!("CARGO_PKG_VERSION")
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 9);
     assert_eq!(data(&r[2])["mode"], "UNSIGNED_PLAINTEXT");
     assert_eq!(data(&r[3])["added"], json!(["notes/sub/file.md"]));
     assert!(!r[3].to_string().contains("private.rs"));
@@ -239,7 +239,7 @@ fn reject_every_cli_override_and_do_not_disclose_restart_token() {
             ("mergesync_sync", json!({})),
         ],
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 11);
     for result in &r[2..8] {
         assert_eq!(result["error"]["code"], -32602);
     }
