@@ -4,11 +4,39 @@
 
 Experimental on Windows and Linux. Start with disposable notes and keys. Build from the reviewed commit using `cargo build --release --locked --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version` across machines. The released 0.2.0 CLI has no exchange commands.
 
+## Team workflow
+
+A project lead publishes selected notes. A team member can refresh a local copy with read-only access to the shared folder. The member can also keep personal notes in sync between two private devices. A separate proposal route is optional.
+
+**Test status** · Synthetic tests covered three clients and a separate five-identity permissions exercise. The complete setup below still needs [release verification](status.md#team-workflow-verification).
+
+```mermaid
+flowchart TB
+    subgraph project["Project updates"]
+        source["Lead's private workspace"] -->|Select and review notes| publisher["Lead signs a snapshot"]
+        publisher -->|Publish| updates["Shared project folder"]
+        updates -->|Read only| inbox["Member verifies the signed history"]
+        inbox -->|Receive| copies["Local project copies by revision"]
+    end
+    subgraph feedback["Optional proposals"]
+        proposal["Member's proposal folder"] -->|Review and sign| replies["Separate proposal share"]
+        replies -->|Verify and receive| review["Lead reviews proposals locally"]
+    end
+    subgraph personal["Private sync"]
+        device["Member's personal notes"] <-->|Ordinary sync| archive["Private archive"]
+        archive <-->|Ordinary sync| second["Member's second device"]
+    end
+```
+
+Only the numbered signed files cross the project and proposal shares. Each publisher keeps a separate private key. The lead decides whether to incorporate a proposal and publish a new revision. For a read-only member, omit the proposal route entirely.
+
+Keep the personal archive and both private devices outside the team shares. Use a separate ordinary profile for personal sync. Never select the received project copies or proposal folder in that profile. Use [signed two-way sync](workflows/signed.md) between private devices. Check access with the actual accounts at the storage provider.
+
 ## Before sharing
 
 Keep the original workspace private. Remove previous access to the original at the provider, including parent memberships and links. Review any existing copies separately. Give readers read-only access to a new transfer folder. The CLI cannot change provider permissions or recall previously shared files.
 
-One publisher signs a sequence of complete snapshots. Every recipient can read every published revision, including older text. Signatures protect integrity and publisher identity relative to a trusted key. **All shared text and paths are plaintext.** Keep secrets out of the notes. Ordinary synchronization remains unsigned. Exchange signatures do not authenticate the binaries.
+One publisher signs a sequence of complete snapshots. Every recipient can read every published revision, including older text. Signatures protect integrity and publisher identity relative to a trusted key. **All shared text and paths are plaintext.** Keep secrets out of the notes. Exchange signatures do not authenticate the binaries.
 
 Use separate absolute local directories for the source, state, outbox, inbox and received copies. Keep them out of other sync roots and Git. Use a private parent on local NTFS or native Linux storage. Avoid online-only files, network mounts and shared state. Restrict processes with access to the account. New state uses a protected Windows ACL for the user and SYSTEM or a private Linux directory. Keep `publisher.key`, state and recovery backups private. Only transfer the numbered JSON files.
 
@@ -67,6 +95,7 @@ Use absolute native paths. The file accepts 1 to 32 entries within 64 KiB. Choos
 ```powershell
 $routes = 'C:\Local\routes.json'
 mergesync routes $routes list --json
+mergesync routes $routes status --json
 mergesync routes $routes verify lead --json
 mergesync routes $routes receive lead --json
 mergesync routes $routes receive research --json
@@ -74,6 +103,8 @@ mergesync routes $routes preview proposals --json
 ```
 
 Route verification leaves the checkpoint unchanged. Receive checks the entire inbox, advances the checkpoint and installs the latest complete snapshot in a numbered directory such as `lead-copies/00000003`. A repeat accepts only an identical tree. No local edit goes back to the publisher. Keep older copies outside the active knowledge view. A file delivery service must still deliver each numbered history to the correct inbox. Run receive on demand after delivery. There is no background polling.
+
+From dev.5, `status` checks each route without receiving or publishing. For a reader, `local` is the highest verified local copy and `available` is the latest verified revision delivered to this inbox. Confirm freshness with the publisher separately. A modified copy reports `BLOCKED`. For a publisher, `local` is the publication checkpoint. Check `PENDING` before retrying a publication.
 
 For read-only use omit the publisher entry. To contribute, use a separately authorized outbound channel and a dedicated source containing reviewed proposals. Once reviewed, use `mergesync routes $routes publish proposals --expect REVIEW --json`. A person with authority over the original decides which proposals to adopt. There is no automatic forwarding, shared signing key or write-back to a reader's origin.
 

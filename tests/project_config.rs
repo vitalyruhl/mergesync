@@ -28,6 +28,8 @@ mod reseed;
 mod saves;
 #[path = "project_config/selection_upgrade.rs"]
 mod selection_upgrade;
+#[path = "project_config/signing.rs"]
+mod signing;
 #[path = "project_config/switch.rs"]
 mod switch;
 
@@ -89,6 +91,7 @@ impl Lab {
                 "origin",
                 self.dir("exchange").to_str().unwrap(),
                 "--init",
+                "--unsigned",
             ],
         );
     }

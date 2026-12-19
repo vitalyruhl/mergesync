@@ -10,6 +10,8 @@ pub struct HistoryEntry {
     pub revision: usize,
     pub commit: String,
     pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer: Option<String>,
     pub captured_at: Instant,
     pub published_at: Option<Instant>,
 }
@@ -24,6 +26,7 @@ impl Revision {
             revision: self.revision,
             commit: self.commit.clone(),
             mode: self.mode.clone(),
+            signer: self.proof.as_ref().map(|proof| proof.signer.clone()),
             captured_at,
             published_at: self.published_at,
         })
@@ -126,6 +129,7 @@ impl Client<'_> {
         let (start, end) = q.bounds(Utc::now())?;
         let (generation, history) = self.checked_timeline()?;
         let store = Store {
+            signing: self.signing,
             path: self.target,
             id: self.id,
         };

@@ -1,4 +1,4 @@
-//! Unsigned, unencrypted synchronization over a trusted file target.
+//! Synchronization over file targets with a host-local signing policy.
 pub mod approval;
 pub mod config;
 mod files;
@@ -59,6 +59,7 @@ pub enum Decision {
 }
 
 pub struct Client<'a> {
+    pub signing: Option<&'a config::Policy>,
     pub id: &'a str,
     pub project: &'a Path,
     pub roots: Vec<&'a str>,
@@ -198,6 +199,7 @@ fn validate_id(id: &str) -> Result<()> {
 /// missing mount point or silently reinitialize a disconnected target.
 pub fn init(path: &Path, id: &str) -> Result<()> {
     Store {
+        signing: None,
         path: &target_path(path, id)?,
         id,
     }
@@ -253,6 +255,7 @@ impl Client<'_> {
     fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
         let journal = self.local_journal()?;
         let store = Store {
+            signing: self.signing,
             path: self.target,
             id: self.id,
         };
@@ -322,10 +325,14 @@ impl Client<'_> {
         separate(&state, &target)?;
         separate(&project, &target)?;
         let store = Store {
+            signing: self.signing,
             path: &target,
             id: self.id,
         };
         let path = state.join("journal.json");
+        if self.signing.is_some() && matches!(action, Action::Restart | Action::Adopt(..)) {
+            return fail("SIGNED_OPERATION_UNSUPPORTED");
+        }
         let repo_dir = state.join("history.git");
         let repo = Repository(&repo_dir);
         let status = matches!(action, Action::Status);
@@ -350,7 +357,11 @@ impl Client<'_> {
             let lock_path = state.join("client.lock");
             if !path.try_exists()? {
                 for entry in fs::read_dir(&state)? {
-                    if entry?.path() != lock_path {
+                    let entry = entry?;
+                    if self.signing.is_some() && entry.file_name() == "signing" {
+                        continue;
+                    }
+                    if entry.path() != lock_path {
                         return fail("STATE_NOT_EMPTY");
                     }
                 }
@@ -360,6 +371,7 @@ impl Client<'_> {
             if configured {
                 let active = config::Profile::load()?;
                 if active.state != state
+                    || active.signing.as_ref() != self.signing
                     || active.client(None)?.target != target
                     || active.includes_nested() != self.nested_ignore
                     || active.rules.as_deref() != self.rules
@@ -441,8 +453,18 @@ impl Client<'_> {
         }
         // A connected peer must choose before any local capture or product push.
         // Leave the normal offline queue available when storage is unreachable.
-        if !status && let Ok((generation, history)) = store.timeline(&journal.scope) {
-            generation.require(&journal.generation, &history)?;
+        if !status {
+            match store.timeline(&journal.scope) {
+                Ok((generation, history)) => {
+                    generation.require(&journal.generation, &history)?;
+                    if self.signing.is_some() {
+                        journal.check(&history)?;
+                    }
+                }
+                Err(Error::Io(_)) => (),
+                Err(e) if self.signing.is_some() => return Err(e),
+                Err(_) => (),
+            }
         }
         let changed = match journal.base.as_deref() {
             Some(base) => repo.load(base, self.id)? != live,
@@ -459,7 +481,11 @@ impl Client<'_> {
         let mut report = Report {
             schema_version: 1,
             version: env!("CARGO_PKG_VERSION"),
-            mode: MODE,
+            mode: if self.signing.is_some() {
+                "SIGNED_PLAINTEXT"
+            } else {
+                MODE
+            },
             remote: "OFFLINE",
             revision: None,
             applied: journal.applied,
@@ -622,6 +648,21 @@ impl Client<'_> {
         path: &Path,
     ) -> Result<()> {
         let apply = journal.applying.as_ref().ok_or(INVALID)?;
+        if self.signing.is_some() {
+            let (generation, history) = self.checked_timeline()?;
+            let prefix = history.get(..apply.revision).ok_or(INVALID)?;
+            if receipt(prefix)? != apply.receipt
+                || prefix.last().map(|r| &r.commit) != Some(&apply.commit)
+            {
+                return fail("DIVERGED_HISTORY");
+            }
+            Store {
+                path: self.target,
+                id: self.id,
+                signing: self.signing,
+            }
+            .verify(&generation, prefix)?;
+        }
         let before = match apply.before.as_deref().or_else(|| journal.last()) {
             Some(id) => repo.load(id, self.id)?,
             None => Files::new(),
@@ -723,6 +764,7 @@ impl Client<'_> {
                             )?
                         };
                         let mut item = Revision {
+                            proof: None,
                             schema: 2,
                             captured_at: None,
                             published_at: None,
@@ -736,7 +778,7 @@ impl Client<'_> {
                             bundle_sha256: String::new(),
                             events: pending.events.clone(),
                         };
-                        if !store.publish(&journal.generation, repo, &mut item)? {
+                        if !store.publish(&journal.generation, repo, &mut item, &history)? {
                             retry = true;
                             break;
                         }
@@ -751,11 +793,8 @@ impl Client<'_> {
                 continue;
             }
             if restore.is_none()
-                && store
-                    .history(&journal.scope, &journal.generation)?
-                    .last()
-                    .map(|item| &item.commit)
-                    != tip.as_ref()
+                && receipt(&store.history(&journal.scope, &journal.generation)?)?
+                    != receipt(&history)?
             {
                 continue;
             }

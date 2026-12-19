@@ -102,6 +102,7 @@ impl Client<'_> {
                         self.id,
                     )?;
                     let mut item = Revision {
+                        proof: None,
                         schema: 2,
                         captured_at: None,
                         published_at: None,
@@ -115,7 +116,7 @@ impl Client<'_> {
                         bundle_sha256: String::new(),
                         events: Vec::new(),
                     };
-                    if !store.publish(&generation, repo, &mut item)? {
+                    if !store.publish(&generation, repo, &mut item, &current)? {
                         return fail("TARGET_CHANGED");
                     }
                     history.push(item);

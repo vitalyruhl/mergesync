@@ -173,6 +173,7 @@ impl Profile {
         let repo = Repository(scratch.path());
         repo.init()?;
         let store = Store {
+            signing: client.signing,
             path: client.target,
             id: &self.id,
         };

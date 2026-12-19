@@ -73,12 +73,27 @@ fn cli_routes_require_explicit_role_and_destination() {
     ] {
         assert!(!call(args).status.success());
     }
+    let status = || {
+        let out = call(&["status"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(status()["routes"][1]["local"], 0);
+    assert_eq!(status()["routes"][1]["available"], 1);
     assert!(call(&["receive", "alpha"]).status.success());
+    assert_eq!(status()["routes"][1]["status"], "CURRENT");
     assert_eq!(
         fs::read(lab.path("alpha-out/00000001/topic/note.md")).unwrap(),
         b"first\r\n"
     );
     assert!(!lab.path("beta-out/00000001").exists());
+    fs::write(lab.path("alpha-out/00000001/topic/note.md"), "edit").unwrap();
+    assert!(status()["routes"][1]["error"].is_string());
+    assert_eq!(status()["routes"][2]["status"], "UPDATE_AVAILABLE");
     let preview = call(&["preview", "author"]);
     let p: Value = serde_json::from_slice(&preview.stdout).unwrap();
     assert!(
@@ -120,7 +135,7 @@ fn mcp_routes_never_offer_publish_or_ordinary_transfers() {
             json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
         ];
         for (i, (tool, args)) in [
-            ("routes", json!({})),
+            ("route_status", json!({})),
             ("verify", json!({"name":"alpha"})),
             ("receive", json!({"name":"beta"})),
             ("publish", json!({"name":"author"})),
@@ -149,7 +164,7 @@ fn mcp_routes_never_offer_publish_or_ordinary_transfers() {
         assert_eq!(replies.len(), 10);
         assert_eq!(
             replies[1]["result"]["tools"].as_array().unwrap().len(),
-            if allow { 3 } else { 2 }
+            if allow { 4 } else { 3 }
         );
         assert_eq!(
             replies[2]["result"]["structuredContent"]["routes"]
@@ -157,6 +172,10 @@ fn mcp_routes_never_offer_publish_or_ordinary_transfers() {
                 .unwrap()
                 .len(),
             3
+        );
+        assert_eq!(
+            replies[2]["result"]["structuredContent"]["routes"][1]["available"],
+            1
         );
         assert_eq!(replies[3]["result"]["structuredContent"]["revision"], 1);
         assert_eq!(replies[4]["result"]["isError"] == false, allow);

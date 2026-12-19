@@ -98,6 +98,7 @@ impl Profile {
         expected: &Files,
     ) -> Result<()> {
         let store = Store {
+            signing: None,
             path: dir,
             id: &self.id,
         };
@@ -132,6 +133,7 @@ impl Profile {
         let journal = self.clean_journal()?;
         let source = self.client(Some(name))?.target;
         let archive = Store {
+            signing: None,
             path: source,
             id: &self.id,
         }
@@ -153,6 +155,7 @@ impl Profile {
     }
 
     pub fn migrate_remote(&self, name: &str, path: &Path, expect: Option<&str>) -> Result<Value> {
+        self.require_unsigned()?;
         let _lock = self.cutover_lock()?;
         let dst = target_path(path, &self.id)?;
         let active = self.client(Some(name))?.target == dst;
@@ -212,6 +215,7 @@ impl Profile {
             copy_objects(original.client(None)?.target, &dst, &archive.objects)?;
         }
         let copied = Store {
+            signing: None,
             path: &dst,
             id: &self.id,
         }

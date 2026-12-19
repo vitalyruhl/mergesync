@@ -4,6 +4,18 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.7 (unreleased)
+
+Corrected CLI help and MCP descriptions for signed and unsigned profiles. Signed history now includes the public key in `signer`. No archive format change from dev.6.
+
+## 0.3.0-dev.6 (unreleased)
+
+Added experimental [signed two-way synchronization](docs/workflows/signed.md). New configured archives use Ed25519 signatures by default. Existing profiles keep their current behavior. A coordinated transition can preserve a verified unsigned prefix. Each device manages its own signing key and approved peers. Storage remains plaintext.
+
+## 0.3.0-dev.5 (unreleased)
+
+Starting the CLI without arguments displays the version and first steps and exits successfully. Invalid commands still fail. Added read-only [route status](docs/exchange.md#multiple-sources-and-targets) to CLI and MCP.
+
 ## 0.3.0-dev.4 (unreleased)
 
 Added [named routes](docs/exchange.md#multiple-sources-and-targets) for multiple signed sources and destinations. Read-only MCP verification and optional local receipt use fixed operator configuration. The CLI retains trust and publication. Ordinary profiles stay separate.

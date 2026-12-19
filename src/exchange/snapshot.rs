@@ -38,7 +38,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     selection::hex_digest(Sha256::new().chain_update(bytes))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -47,7 +47,7 @@ fn hex(bytes: &[u8]) -> String {
     result
 }
 
-fn decode<const N: usize>(value: &str) -> Result<[u8; N]> {
+pub(crate) fn decode<const N: usize>(value: &str) -> Result<[u8; N]> {
     if value.len() != 2 * N || !value.is_ascii() {
         return Err(INVALID);
     }

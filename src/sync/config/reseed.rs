@@ -91,6 +91,7 @@ impl Profile {
         let archive = path.join("seed");
         fs::create_dir(&archive)?;
         let store = Store {
+            signing: None,
             path: &archive,
             id: &self.id,
         };
@@ -100,6 +101,7 @@ impl Profile {
         };
         store.initialize(generation.lineage.clone())?;
         let mut item = Revision {
+            proof: None,
             schema: 2,
             captured_at: None,
             published_at: None,
@@ -113,7 +115,7 @@ impl Profile {
             bundle_sha256: String::new(),
             events: vec![],
         };
-        if !store.publish(&generation, &repo, &mut item)? {
+        if !store.publish(&generation, &repo, &mut item, &[])? {
             return Err(INVALID);
         }
         baseline(&item, generation)?.record(&path.join("journal.json"))?;
@@ -124,6 +126,7 @@ impl Profile {
     }
 
     pub fn reseed_remote(&self, name: &str, path: &Path, expect: Option<&str>) -> Result<Value> {
+        self.require_unsigned()?;
         let _lock = self.cutover_lock()?;
         let dst = target_path(path, &self.id)?;
         let active = self.client(Some(name))?.target == dst;
@@ -197,6 +200,7 @@ impl Profile {
         let seed = next.state.join("seed");
         let scope = review["report"]["scope"].as_str().ok_or(INVALID)?;
         let archive = Store {
+            signing: None,
             path: &seed,
             id: &self.id,
         }
@@ -235,6 +239,7 @@ impl Profile {
             copy_objects(&seed, &dst, &archive.objects)?;
         }
         let copied = Store {
+            signing: None,
             path: &dst,
             id: &self.id,
         }

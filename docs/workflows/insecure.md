@@ -4,6 +4,8 @@
 
 **Use trusted storage and disposable data.** Storage readers can read every version and a writer can forge history. Keep a separate backup. Protect both the local state and the exchange. Pause other writers to the working files during each transfer.
 
+These examples target v0.2.0. From 0.3.0-dev.6, use `--init --unsigned` instead of `--init` below only when deliberately creating an unsigned archive. For [signed profiles](signed.md), follow the separate setup and recovery instructions. Switching and reseeding signed targets are unavailable.
+
 ## First exchange between two clients
 
 Create the following layout in a new disposable directory. For two computers, put one project on each computer and use the same accessible storage directory. Keep both projects and their private states on local disks.
@@ -268,4 +270,4 @@ These choices retire the old pending queue. MergeSync retains the prior journal 
 
 The restart is committed before old files are removed. `RESET_COMMITTED_CLEANUP_INCOMPLETE` means the new generation is active but cleanup failed. Inspect the share and backup before proceeding. A disconnected writer can leave orphan uploads. The command does not erase unrelated files, local histories, filesystem snapshots or external backups.
 
-For future protection modes see [signed snapshots](signed.md) and [encrypted snapshots](encrypted.md).
+For other protection modes see [signed snapshots](signed.md) and [encrypted snapshots](encrypted.md).

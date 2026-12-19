@@ -180,6 +180,7 @@ mod tests {
         let peer = tempfile::tempdir().unwrap();
         let target = tempfile::tempdir().unwrap();
         let store = Store {
+            signing: None,
             path: target.path(),
             id: "demo",
         };
@@ -206,6 +207,7 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let target = tempfile::tempdir().unwrap();
         let store = Store {
+            signing: None,
             path: target.path(),
             id: "demo",
         };
@@ -214,6 +216,7 @@ mod tests {
         fs::write(project.path().join(".syncignore"), "*.skip\n").unwrap();
         fs::write(project.path().join("notes/a"), "original").unwrap();
         let client = Client {
+            signing: None,
             id: store.id,
             state: state.path(),
             project: project.path(),
@@ -265,6 +268,7 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let target = tempfile::tempdir().unwrap();
         let store = Store {
+            signing: None,
             path: target.path(),
             id: "demo",
         };

@@ -92,7 +92,10 @@ fn configured_pair() -> Lab {
     }
     let target = lab.dir("exchange");
     let remote = target.to_str().unwrap();
-    lab.success("alpha", &["remote", "add", "origin", remote, "--init"]);
+    lab.success(
+        "alpha",
+        &["remote", "add", "origin", remote, "--init", "--unsigned"],
+    );
     lab.success("beta", &["remote", "add", "origin", remote]);
     for name in [TRACKED, STAGED, MEMORY, IGNORED, UNTRACKED] {
         put(&lab.dir("alpha"), name, b"original");

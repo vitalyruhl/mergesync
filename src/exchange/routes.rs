@@ -160,6 +160,68 @@ impl Routes {
         json!({"routes":routes})
     }
 
+    /// Inspect local replicas and signed inboxes without changing checkpoints.
+    pub fn status(&self) -> Value {
+        let rows: Vec<_> = self
+            .entries
+            .iter()
+            .map(|pin| {
+                let mut row =
+                    json!({"name":pin.route.name,"project":pin.project,"role":pin.role()});
+                match self.inspect_route(pin) {
+                    Ok((local, available, status)) => {
+                        row["local"] = json!(local);
+                        row["available"] = json!(available);
+                        row["status"] = json!(status);
+                    }
+                    Err(e) => {
+                        row["status"] = json!("BLOCKED");
+                        row["error"] = json!(e.code());
+                    }
+                }
+                row
+            })
+            .collect();
+        json!({"routes":rows})
+    }
+
+    fn inspect_route(&self, pin: &Pin) -> Result<(usize, usize, &'static str)> {
+        let (current, active) = Self::inspect(&self.path, Some(&pin.route.name))?;
+        if self != &current {
+            return Err(CHANGED);
+        }
+        let (_lock, config) = active.ok_or(CHANGED)?;
+        let mut local = 0;
+        let history = config.inspect_history(|snapshot| {
+            if let Some(parent) = &pin.route.target {
+                let path = parent.join(format!("{:08}", snapshot.revision));
+                match fs::symlink_metadata(&path) {
+                    Ok(_) => {
+                        check_tree(snapshot, &path)?;
+                        local = snapshot.revision;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Ok(())
+        })?;
+        let available = history.latest.as_ref().map_or(0, |s| s.revision);
+        let status = if config.source.is_some() {
+            local = config.revision;
+            if config.pending.is_some() {
+                "PENDING"
+            } else {
+                "PUBLISHER"
+            }
+        } else if local < available {
+            "UPDATE_AVAILABLE"
+        } else {
+            "CURRENT"
+        };
+        Ok((local, available, status))
+    }
+
     pub fn run(&self, name: &str, op: &str, expect: Option<&str>) -> Result<Value> {
         let pin = self
             .entries

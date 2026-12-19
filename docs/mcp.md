@@ -4,7 +4,13 @@
 
 MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
 
+## Signed profiles in the development build
+
+For [signed two-way sync](workflows/signed.md), granting `--allow-sync` permits publication with the local device key, including selected deletions. Manage keys and trust with the CLI and restart the server after changes. Use a separate reader route for read-only access to someone else's project.
+
 ## Signed routes in the development build
+
+From dev.5, call `mergesync_route_status` without arguments to inspect local copies and delivered revisions for each route. It does not update checkpoints.
 
 Start a separate server with `mergesync-mcp --routes ABSOLUTE_FILE`. It exposes `mergesync_routes` with no arguments and `mergesync_verify` with `{"name":"lead"}`. Add `--allow-receive` after the file only to authorize `mergesync_receive` with the same input. It can create a local revision directory and update the reader checkpoint. Tools return metadata only. The operator fixes every path and grants access to all listed readers. Use separate files and instances for different audiences.
 

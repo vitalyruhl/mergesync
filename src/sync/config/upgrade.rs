@@ -89,6 +89,7 @@ impl Profile {
                             | "saves"
                             | "require_UAC"
                             | "nested_ignore"
+                            | "signing"
                     )
                 }) {
                     return Ok(invalid("UNKNOWN_FIELD"));

@@ -5,6 +5,9 @@ mod inspection;
 mod migrate;
 mod reseed;
 mod saves;
+mod signing;
+pub use signing::Policy;
+pub(crate) use signing::Proof;
 mod upgrade;
 pub use saves::SaveOutcome;
 mod switch;
@@ -33,6 +36,8 @@ pub struct Remote {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing: Option<Policy>,
     schema: u32,
     pub project: PathBuf,
     pub id: String,
@@ -169,6 +174,7 @@ impl Profile {
         let (project, file) = discover(project, true)?;
         if mode == InitMode::Force {
             let mut profile = Self::read_profile(project, file)?;
+            profile.require_unsigned()?;
             approval::authorize(&profile, "init --force")?;
             let previous = selection::project_directory(&profile.state)?;
             let _lock = profile.lock_settings()?;
@@ -246,6 +252,7 @@ impl Profile {
         };
         separate(&project, &state)?;
         let mut profile = Self {
+            signing: None,
             schema: 1,
             nested_ignore: None,
             id,
@@ -339,6 +346,9 @@ impl Profile {
             return fail("INVALID_CONFIG");
         }
         validate_id(&profile.id)?;
+        if let Some(policy) = &profile.signing {
+            policy.validate()?;
+        }
         profile.file = file;
         Ok(profile)
     }
@@ -391,6 +401,7 @@ impl Profile {
 
     fn client_for<'a>(&'a self, target: &'a Path) -> Client<'a> {
         Client {
+            signing: self.signing.as_ref(),
             id: &self.id,
             project: &self.project,
             state: &self.state,
@@ -463,17 +474,25 @@ impl Profile {
     fn set_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         self.prepare_remote(name, path)?;
         let store = Store {
+            signing: self.signing.as_ref(),
             path: self.client(None)?.target,
             id: &self.id,
         };
         if create {
             store.init()?;
         }
-        store.check()
+        store.check()?;
+        if self.signing.is_some() && !create {
+            self.client(None)?.checked_timeline()?;
+        }
+        Ok(())
     }
 
     pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         let _lock = self.lock_settings()?;
+        if create {
+            self.require_unsigned()?;
+        }
         if create && self.require_uac {
             // Validate and approve the binding before touching shared storage.
             let target = target_path(path, &self.id)?;
@@ -490,6 +509,7 @@ impl Profile {
     }
 
     pub fn remove_remote(&mut self, name: &str) -> Result<()> {
+        self.require_unsigned()?;
         let _lock = self.lock_settings()?;
         self.client(Some(name))?;
         self.remote = None;
@@ -498,7 +518,11 @@ impl Profile {
 
     pub fn test_remote(&self, name: &str) -> Result<()> {
         let client = self.client(Some(name))?;
+        if self.signing.is_some() {
+            client.checked_timeline()?;
+        }
         Store {
+            signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,
         }

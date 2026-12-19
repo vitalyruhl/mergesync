@@ -1,7 +1,7 @@
 //! Experimental one-way exchange. Private state and a read-only transport
 //! for recipients are separate from ordinary synchronization profiles.
 pub mod routes;
-mod snapshot;
+pub(crate) mod snapshot;
 mod storage;
 
 use crate::{Error, selection};
@@ -22,6 +22,34 @@ const USAGE: Error = Error::Sync("EXCHANGE_ARGUMENTS");
 const ROLLBACK: Error = Error::Sync("EXCHANGE_ROLLBACK");
 const HISTORY_LIMIT: usize = 64 * 1024 * 1024;
 const MAX_REVISIONS: usize = 256;
+
+// Ordinary synchronization uses a distinct key directory and signing domain.
+pub(crate) fn new_device_key(state: &Path) -> Result<String> {
+    let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+    getrandom::fill(&mut *seed).map_err(|_| Error::Sync("SIGNING_RANDOM"))?;
+    let key = public_key(&SigningKey::from_bytes(&seed));
+    let parent = state.join("signing");
+    if !parent.try_exists()? {
+        fs::create_dir(&parent)?;
+    }
+    let dir = fresh(&root(&parent)?.join(&key))?;
+    let tmp = stage(&dir)?;
+    #[cfg(windows)]
+    crate::sync::approval::private_exchange_state(tmp.path())?;
+    save(&tmp.path().join("publisher.key"), &*seed, false)?;
+    install(tmp, &dir)?;
+    Ok(key)
+}
+
+pub(crate) fn device_key(state: &Path, key: &str) -> Result<SigningKey> {
+    let dir = root(&state.join("signing").join(key))?;
+    private(&dir.metadata()?)?;
+    let secret = signing_key(&dir)?;
+    if public_key(&secret) != key {
+        return Err(Error::Sync("SIGNING_KEY_MISMATCH"));
+    }
+    Ok(secret)
+}
 
 fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(value).map_err(|_| INVALID)
@@ -87,6 +115,10 @@ impl Config {
     }
 
     fn history(&self) -> Result<History> {
+        self.inspect_history(|_| Ok(()))
+    }
+
+    fn inspect_history(&self, mut inspect: impl FnMut(&Snapshot) -> Result<()>) -> Result<History> {
         let mut names = Vec::new();
         for entry in fs::read_dir(&self.exchange)? {
             if names.len() >= MAX_REVISIONS {
@@ -130,6 +162,7 @@ impl Config {
             {
                 return Err(INVALID);
             }
+            inspect(&signed.payload)?;
             history.latest = Some(signed.payload);
         }
         Ok(history)

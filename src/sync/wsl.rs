@@ -132,8 +132,12 @@ pub fn receive(args: &[String]) -> Result<bool> {
     for parent in path.ancestors().take_while(|p| p.file_name().is_some()) {
         crate::selection::directory(parent)?;
     }
-    let store = super::Store { path, id };
-    store.check()?;
+    let store = super::Store {
+        path,
+        id,
+        signing: None,
+    };
+    let signed = store.transport_is_signed()?;
     let mut bytes = Vec::new();
     std::io::stdin().lock().read_to_end(&mut bytes)?;
     if digest(&bytes) != *hash {
@@ -141,11 +145,18 @@ pub fn receive(args: &[String]) -> Result<bool> {
     }
     if name.ends_with(".json") {
         let item: super::Revision = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
-        if item.project != *id || item.mode != super::MODE || item.schema != 2 {
+        let valid = match (item.schema, item.mode.as_str(), item.proof.is_some()) {
+            (2, super::MODE, false) => !signed,
+            (3, "SIGNED_PLAINTEXT", true) => true,
+            _ => false,
+        };
+        if item.project != *id || !valid {
             return Err(INVALID);
         }
     }
-    store.check()?;
+    if store.transport_is_signed()? != signed {
+        return Err(INVALID);
+    }
     super::save(&path.join(name), &bytes, false)
 }
 

@@ -15,7 +15,9 @@ MergeSync is an open-source Rust CLI for syncing AI agent memories, project plan
 
 ## Testing the signed exchange
 
-This development branch includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. Ordinary sync remains unsigned. Installing the CLI cannot change existing sharing permissions.
+See [how a team can receive project notes while keeping personal notes private](docs/exchange.md#team-workflow) and [what has been tested](docs/status.md#team-workflow-verification).
+
+This development branch includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. For two-way editing, try a separate [signed profile](docs/workflows/signed.md). Installing the CLI cannot change existing sharing permissions.
 
 ## Why MergeSync exists
 
@@ -68,7 +70,7 @@ sequenceDiagram
 | AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
-| Protection | Unsigned plaintext. Digital signatures are planned for v0.3.0 and optional encryption for v0.4.0. |
+| Protection | Unsigned plaintext in v0.2.0. Signatures are experimental on the development branch. Optional encryption is planned for v0.4.0. |
 
 **Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
 
@@ -86,7 +88,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 
 ## Workflows
 
-Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for the current CLI. The [signed](docs/workflows/signed.md) and [encrypted](docs/workflows/encrypted.md) guides describe planned workflows.
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for v0.2.0. From dev.6, follow the [signed workflow](docs/workflows/signed.md) for new configured archives. [Encryption](docs/workflows/encrypted.md) remains planned.
 
 ## Contribution policy
 
