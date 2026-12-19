@@ -33,9 +33,20 @@ for client in A B; do
         printf 'private\n' > notes/local.tmp
         mergesync remote add origin "$lab/exchange" --init
         mergesync push
+        # Both endpoints are private to this process. Never bootstrap trust
+        # from a file delivered by the shared archive.
+        checkpoint=$(mergesync signing status --json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+assert s["mode"] == "SIGNED_PLAINTEXT" and s["revision"] == 1
+print(s["archive"], s["revision"], s["head"], s["public_key"])')
     else
+        read -r archive revision head writer <<< "$checkpoint"
+        mergesync signing join "$archive" "$revision" "$head" "$writer"
         mergesync remote add origin "$lab/exchange"
-        mergesync pull
+        mergesync restore
+        peer=$(mergesync signing status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["public_key"])')
+        (cd "$lab/A" && mergesync signing trust "$peer")
         cmp "$lab/A/notes/plan.md" notes/plan.md
         [[ ! -e notes/local.tmp ]]
         printf 'second\n' > notes/antwort.md
@@ -68,9 +79,11 @@ output = subprocess.check_output(["/usr/bin/mergesync-mcp"], input=messages, tex
 hello, listing, status = [json.loads(line)["result"] for line in output.splitlines()]
 if (hello["serverInfo"]["version"] != sys.argv[1]
         or {t["name"] for t in listing["tools"]} != {
+            "mergesync_config_check", "mergesync_clean_scan", "mergesync_clean_preview",
             "mergesync_status", "mergesync_diff", "mergesync_history",
             "mergesync_revision", "mergesync_compare", "mergesync_saves"}
         or status["structuredContent"]["remote"] != "UP_TO_DATE"
+        or status["structuredContent"]["mode"] != "SIGNED_PLAINTEXT"
         or status["structuredContent"]["revision"] != 2):
     sys.exit("Unexpected MCP response")
 print("MCP version, read-only tools and status verified")
