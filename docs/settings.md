@@ -97,6 +97,63 @@ mergesync config set format short
 
 The current `config set` keys are `format`, `rules` and the experimental `require_UAC` (default `false`). Use the [approval guide](permissions.md) for protected profiles. Choose rules before the first capture. Keep the same roots, policy bytes and extra rules across devices. A changed scope blocks synchronization with the existing history. Additional output flags apply to a single command.
 
+## Nested policies and upgrades in 0.3.0-dev.1
+
+The root `.syncignore` controls selection. A nested file with that exact name can be stored as ordinary data in an opted-in profile. Its rules never affect siblings. Parent exclusions, additional name filters and sensitive file checks still apply. Directories with that name are excluded. From inside a nested folder, an eligible marker can lead to the configured parent. A child binding, a Git boundary or an excluded marker stops that lookup. Initialize a separate project with an explicit project path.
+
+Run these read-only commands from the configured root.
+
+```sh
+mergesync config check --json
+mergesync config upgrade --dry-run
+```
+
+The preview shows the current schema, whether a choice is missing, the number of eligible nested files, up to 50 paths and whether the client has a journal. The diagnostic distinguishes missing fields, unknown fields, future schemas, invalid data and absent bindings. Inspect the JSON even when the diagnostic command succeeds. An unreadable or untrusted binding can still fail before diagnosis.
+
+Use `mergesync config upgrade` in a terminal to review and choose. Without a terminal or with `--json`, that command only previews. The explicit commands below change the host-local profile. Stop other writers and preserve an independent copy of the old configuration first.
+
+| Choice | Effect |
+| --- | --- |
+| Cancel or leave the profile alone | Keep schema 1 and the original selection, including compatibility with v0.2.0. |
+| `mergesync config upgrade legacy` | Store the old exclusion explicitly in schema 2. Archive compatibility is unchanged. |
+| `mergesync config upgrade include` | Store the new behavior in schema 2. Use a fresh compatible profile and archive, or join a history already created with the new selection. |
+
+Both explicit choices require a new client to read the upgraded local profile. Keep the v0.2.0 client on its own schema 1 profile. Explicit commands using separate project, state and root arguments retain legacy selection. Restart the MCP server after changing the profile.
+
+Changing the selection identity on an established history fails with `SCOPE_CHANGED`. Preserve the original profile, state and target for old revisions. For a separate new history, use a fresh checkout, client state and empty target, opt in before the first capture and verify a fresh restore. Do not mix peer modes or reset history to clear this error. No in-place rewrite or automatic backfill of earlier snapshots is available. To return to the prior history use its unchanged client and matching profile.
+
+## Publishing from WSL to an existing SMB archive
+
+Some Windows shares mounted with DrvFS allow reads and ordinary renames but reject both hard links and atomic no-replace renames from Linux. A failed publication can leave a local commit pending. Keep the client state, check `mergesync status --json` and avoid a reset. Use a transport that preserves the first writer's claim.
+
+Starting in 0.3.0-dev.2, an optional bridge uses the matching Windows CLI to publish ordinary bundles and numbered manifests. It requires WSL interoperability, `/usr/bin/wslpath`, an existing trusted archive, an authenticated Windows connection and a trusted local installation protected from modification. Use a separate local copy with a single hard link. A Cargo output linked to another build path can trigger `UNSAFE_PATH`. Verify the Windows executable's SHA-256 independently. Use a shell scoped to this project. Replace all three example values.
+
+```sh
+export MERGESYNC_WSL_PUBLISHER=/mnt/c/Tools/MergeSync/example/mergesync.exe
+export MERGESYNC_WSL_PUBLISHER_SHA256='<verified 64-character SHA-256>'
+export MERGESYNC_WSL_TARGET='\\server\share\test\archive'
+mergesync status --json
+mergesync sync --json
+unset MERGESYNC_WSL_PUBLISHER MERGESYNC_WSL_PUBLISHER_SHA256 MERGESYNC_WSL_TARGET
+```
+
+The target must equal the exact UNC directory returned by `wslpath -w` for the configured archive. Keep these values outside the project and archive. Use the same version on both sides. A partial setting, a different path or a failed digest check stops publication. With all three variables absent, native publication remains the default.
+
+Linux performs selection, merge and final verification. The local Windows process receives each archive object on standard input and checks its digest, project marker and output name. Windows writes without replacing an occupied file. The bridge does not install software, mount shares, acquire credentials or handle initialization, migration, reset or local configuration edits. Use an existing supported client to initialize a new target. Storage remains plaintext. The profile determines whether revisions require signatures. After a failure, check the target and pending status before retrying. Do not remove shared files to clear a pending operation.
+
+## Reviewing selected notes
+
+```sh
+mergesync clean scan --json
+mergesync clean preview --json
+```
+
+Both commands are local and read-only. Preview adds the selection fingerprint and an empty deletion list. Review the paths and line numbers before changing anything. An unresolved link can point outside the current selection. Identical bytes can belong to distinct documents. The scanner never follows Markdown links, calls a model, rewrites notes or deletes files.
+
+The report covers duplicate nonempty files, empty files, simple relative inline Markdown links ending in `.md`, completed checkboxes and repeated task IDs such as `T17`. For potential contradictions it compares simple `key: value` lines in a leading Markdown block delimited by `---`. A matching `scope` is required. The optional `identity`, `period` and `version` must also match. Only locations are returned. This is a limited text comparison. It cannot resolve conflicts in prose or parse arbitrary YAML.
+
+The report stops at 100 findings or an internal size limit. Check `truncated` and `skipped_markdown`. Text analysis is limited to UTF-8 `.md` files up to 1 MiB each and 16 MiB combined. Ordinary selection and hashing still cover the whole approved tree.
+
 ## Local preview output and exit codes
 
 Use at most one output flag. The default is `--short` unless configured otherwise. For `status` without a configured target, `--short` reports the remote and selection states, file count and first 12 hexadecimal characters of the selection fingerprint. `--json` emits one object with these fields.
@@ -113,4 +170,4 @@ Exit code `0` means the command completed. Inspect status fields for availabilit
 
 ## Protection settings
 
-The current CLI always uses `UNSIGNED_PLAINTEXT`. The [signature settings](workflows/signed.md) and [recipient settings](workflows/encrypted.md) are planned. Adding these fields manually to the current profile may cause `INVALID_CONFIG`.
+From 0.3.0-dev.6, `remote add origin PATH --init` creates a `SIGNED_PLAINTEXT` archive by default. Existing unsigned profiles remain `UNSIGNED_PLAINTEXT`. See [signing and migration](workflows/signed.md) for device setup and explicit unsigned initialization. The [one-way exchange](exchange.md) uses separate state. [Encryption](workflows/encrypted.md) is planned.

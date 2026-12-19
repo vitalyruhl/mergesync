@@ -149,7 +149,11 @@ impl Profile {
         let (source_id, destination_id) = self.archive_pair(name, destination)?;
         let journal = self.clean_journal()?;
         let inspect = |path: &Path| {
-            let store = Store { path, id: &self.id };
+            let store = Store {
+                path,
+                id: &self.id,
+                signing: None,
+            };
             let (generation, history) = store.timeline(&journal.scope)?;
             if generation != journal.generation {
                 return fail("DIVERGED_HISTORY");
@@ -209,6 +213,7 @@ impl Profile {
         path: &Path,
         expect: Option<&str>,
     ) -> Result<SwitchReport> {
+        self.require_unsigned()?;
         let current = self.client(Some(name))?;
         let destination = target_path(path, &self.id)?;
         let state = selection::project_directory(&self.state)?;

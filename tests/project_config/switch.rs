@@ -50,7 +50,14 @@ fn equal_revision_different_content_is_refused_and_exact_copy_previews_cleanly()
     lab.success("beta", &["init", "--id", "lab", "--root", "notes"]);
     lab.success(
         "beta",
-        &["remote", "add", "origin", other.to_str().unwrap(), "--init"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            other.to_str().unwrap(),
+            "--init",
+            "--unsigned",
+        ],
     );
     lab.success("beta", &["sync"]);
     let manifest = |dir: &str| -> Value {

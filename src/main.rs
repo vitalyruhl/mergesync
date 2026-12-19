@@ -9,20 +9,26 @@ use serde_json::{Value, json};
 use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "MergeSync — Git-inspired syntax. Use mergesync or the optional ms alias.
-Unsigned plaintext on trusted storage.
+New archives created with remote add --init are signed by default.
+Use --unsigned only on trusted storage. Existing archives retain their mode.
+Manage trust locally. Both modes store plaintext.
 
 Project setup:
   mergesync init [--force | --require-uac] [--id ID] [--project PATH] [--state LOCAL_DIR] [--root DIR]... [--rules JSON_FILE]
   mergesync add DIR... | remove DIR... | list
-  mergesync remote add NAME PATH [--init] | remote list | remote test NAME | remote remove NAME
+  mergesync remote add NAME PATH [--init [--unsigned]] | remote list | remote test NAME | remote remove NAME
+  mergesync signing status | signing enable HEAD | signing join ARCHIVE REV HEAD PUBLIC_KEY [LEGACY_COUNT]
+  mergesync signing trust PUBLIC_KEY | signing rotate HEAD | signing revoke PUBLIC_KEY HEAD
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync remote migrate NAME NEW_PATH (--dry-run | --expect TOKEN)
   mergesync remote reseed NAME NEW_PATH (--dry-run | --dangerous-reseed --expect TOKEN)
   mergesync config list | config get KEY | config set format short|json | config set rules FILE
+  mergesync config check | config upgrade --dry-run | config upgrade legacy|include
   mergesync config set require_UAC true|false    requires the installed approval helper
 
 In a configured project or subdirectory:
   mergesync status | diff | doctor
+  mergesync clean scan | clean preview
   mergesync history | log [--since DATE] [--until DATE] [--limit N] [--local]
       [--last 2 weeks | --last 3h] [--time-field captured_at|published_at]
   mergesync history --revision N | --compare FROM TO
@@ -36,7 +42,20 @@ Dates are UTC days or RFC 3339 instants. --last replaces both bounds.
   mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
-Explicit mode:
+Signed one-way exchange (experimental, independent of sync profiles):
+  mergesync exchange init --state DIR --project ID --source DIR --exchange DIR --file PATH [--file PATH]...
+  mergesync exchange preview --state DIR
+  mergesync exchange publish --state DIR --expect REVIEW
+  mergesync exchange trust --state DIR --project ID --exchange DIR --public-key HEX --head HEX
+  mergesync exchange verify --state DIR
+  mergesync exchange receive --state DIR --to NEW_DIR
+  mergesync routes FILE list|status
+  mergesync routes FILE verify|receive|preview NAME
+  mergesync routes FILE publish NAME --expect REVIEW
+Use absolute directories, relative selected files and a separate private state per role.
+Verify publisher key and initial head independently. Signatures provide no confidentiality.
+
+Legacy explicit mode (unsigned):
   mergesync status --project PATH [--root DIR]... [--rules JSON_FILE]
   mergesync init --target EMPTY_DIR --id ID
   mergesync init|sync|status|push|pull|restore|resolve --project PATH --root DIR...
@@ -123,6 +142,7 @@ struct Args<'a> {
     reviewed: Option<&'a str>,
     json: Option<bool>,
     create: bool,
+    unsigned: bool,
     dry_run: bool,
     reseed: bool,
     force: bool,
@@ -204,9 +224,12 @@ impl<'a> Args<'a> {
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
+                "--unsigned" if cmd == "remote" && !a.unsigned => a.unsigned = true,
                 "--once" if cmd == "save" && !a.once && !a.always => a.once = true,
                 "--always" if cmd == "save" && !a.once && !a.always => a.always = true,
-                "--dry-run" if matches!(cmd, "remote" | "save") && !a.dry_run => a.dry_run = true,
+                "--dry-run" if matches!(cmd, "remote" | "save" | "config") && !a.dry_run => {
+                    a.dry_run = true
+                }
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
                 "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
                     a.force = true
@@ -257,10 +280,11 @@ fn project_command(
     as_json: bool,
 ) -> Result<(), Failure> {
     let words = args.words.as_slice();
-    if args.create && !matches!(words, ["add", _, _]) {
+    if args.unsigned && !args.create || args.create && !matches!(words, ["add", _, _]) {
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("signing", args) => print_value(&profile.signing_command(args).map_err(failure)?, as_json),
         ("save", ["list"]) if !args.once && !args.always && !args.dry_run => {
             print_value(&profile.list_saves(), as_json);
         }
@@ -319,9 +343,15 @@ fn project_command(
             print_value(&json!(report), as_json);
         }
         ("remote", ["add", name, path]) => {
-            profile
-                .add_remote(name, Path::new(path), args.create)
-                .map_err(failure)?;
+            if args.create && !args.unsigned {
+                profile
+                    .create_signed_remote(name, Path::new(path))
+                    .map_err(failure)?;
+            } else {
+                profile
+                    .add_remote(name, Path::new(path), args.create)
+                    .map_err(failure)?;
+            }
             print_value(&json!(profile.remote), as_json);
         }
         ("remote", ["remove", name]) => {
@@ -338,6 +368,44 @@ fn project_command(
             } else if let Some(remote) = &profile.remote {
                 println!("{}\t{}", remote.name, remote.target.display());
             }
+        }
+        ("clean", [mode @ ("scan" | "preview")]) => print_value(
+            &profile.clean_report(*mode == "preview").map_err(failure)?,
+            as_json,
+        ),
+        ("config", ["upgrade"]) if !args.dry_run => {
+            use std::io::{self, IsTerminal, Write};
+            let preview = profile.upgrade_preview().map_err(failure)?;
+            print_value(&preview, as_json);
+            if as_json || !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+                return Ok(());
+            }
+            eprint!(
+                "Nested .syncignore files: keep legacy exclusions, include as data for compatible peers, or cancel [legacy/include/cancel]? "
+            );
+            io::stderr().flush().map_err(|_| (1, "IO_ERROR"))?;
+            let mut answer = String::new();
+            io::stdin()
+                .read_line(&mut answer)
+                .map_err(|_| (1, "IO_ERROR"))?;
+            let include = match answer.trim() {
+                "include" => true,
+                "legacy" => false,
+                _ => return Ok(()),
+            };
+            profile
+                .upgrade(include, Some(&preview["review"]))
+                .map_err(failure)?;
+            println!("SAVED");
+        }
+        ("config", ["upgrade"]) if args.dry_run => {
+            print_value(&profile.upgrade_preview().map_err(failure)?, as_json)
+        }
+        ("config", ["upgrade", choice @ ("legacy" | "include")]) => {
+            profile
+                .upgrade(*choice == "include", None)
+                .map_err(failure)?;
+            print_value(&json!("SAVED"), as_json);
         }
         ("config", [] | ["list"]) => print_value(&json!(profile), as_json),
         ("config", ["get", key]) => {
@@ -429,9 +497,79 @@ fn project_command(
 }
 
 fn run(args: &[String]) -> Result<(), Failure> {
-    let (cmd, rest) = args.split_first().ok_or(USAGE)?;
+    let Some((cmd, rest)) = args.split_first() else {
+        println!(
+            "MergeSync {}\nSynchronize selected project knowledge across devices.\n\nGetting started\n  mergesync init\n  mergesync status\n  mergesync --help\n\nhttps://github.com/vitalyruhl/mergesync",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    };
     let cmd = cmd.as_str();
     match cmd {
+        "exchange" | "routes" => {
+            let (options, json) = match rest.split_last() {
+                Some((flag, options)) if flag == "--json" => (options, true),
+                _ => (rest, false),
+            };
+            let report = if cmd == "routes" {
+                let (file, args) = options.split_first().ok_or(USAGE)?;
+                let routes =
+                    mergesync::exchange::routes::Routes::load(Path::new(file)).map_err(failure)?;
+                match args
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .as_slice()
+                {
+                    ["list"] => routes.list(),
+                    ["status"] => {
+                        let report = routes.status();
+                        if !json {
+                            println!(
+                                "{:<20} {:<12} {:>6} {:>10}   STATUS",
+                                "CHANNEL", "ROLE", "LOCAL", "AVAILABLE"
+                            );
+                            for row in report["routes"].as_array().expect("route list") {
+                                let number = |field: &str| {
+                                    row[field]
+                                        .as_u64()
+                                        .map_or_else(|| "-".into(), |v| v.to_string())
+                                };
+                                println!(
+                                    "{:<20} {:<12} {:>6} {:>10}   {}",
+                                    row["name"].as_str().unwrap(),
+                                    row["role"].as_str().unwrap(),
+                                    number("local"),
+                                    number("available"),
+                                    row["error"]
+                                        .as_str()
+                                        .unwrap_or_else(|| row["status"].as_str().unwrap())
+                                );
+                            }
+                            return Ok(());
+                        }
+                        report
+                    }
+                    [op @ ("verify" | "receive" | "preview"), name] => {
+                        routes.run(name, op, None).map_err(failure)?
+                    }
+                    ["publish", name, "--expect", token] => {
+                        routes.run(name, "publish", Some(token)).map_err(failure)?
+                    }
+                    _ => return Err(USAGE),
+                }
+            } else {
+                mergesync::exchange::run(options).map_err(failure)?
+            };
+            print_value(&report, json);
+            return Ok(());
+        }
+        #[cfg(windows)]
+        "__wsl-publish" => {
+            let created = sync::receive_wsl_publication(rest).map_err(failure)?;
+            println!("{}", if created { "CREATED" } else { "EXISTS" });
+            return Ok(());
+        }
         "--help" | "-h" if rest.is_empty() => {
             println!("{HELP}");
             return Ok(());
@@ -441,7 +579,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
             return Ok(());
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
-        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save" => {}
+        | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save"
+        | "clean" | "signing" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -450,6 +589,9 @@ fn run(args: &[String]) -> Result<(), Failure> {
         return Err(USAGE);
     }
     if a.dangerous && (a.explicit() || !a.words.is_empty() || a.force) {
+        return Err(USAGE);
+    }
+    if cmd == "config" && a.dry_run && a.words.as_slice() != ["upgrade"] {
         return Err(USAGE);
     }
     if cmd == "remote" {
@@ -554,6 +696,10 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         return Ok(());
     }
+    if configured && cmd == "config" && a.words.as_slice() == ["check"] {
+        print_value(&Profile::diagnose().map_err(failure)?, json);
+        return Ok(());
+    }
     let mut profile = if configured {
         Some(Profile::load().map_err(failure)?)
     } else {
@@ -582,20 +728,19 @@ fn run(args: &[String]) -> Result<(), Failure> {
     };
     let client = if let Some(profile) = &profile {
         if cmd == "status" && profile.remote.is_none() {
-            let roots = profile.roots.iter().map(String::as_str).collect::<Vec<_>>();
-            let local =
-                mergesync::status_with_rules(&profile.project, &roots, profile.rules.as_deref())
-                    .map_err(failure)?;
+            let local = profile.selected_status().map_err(failure)?;
             display(local, as_json);
             return Ok(());
         }
         profile.client(name).map_err(failure)?
     } else {
         Client {
+            signing: None,
             id: a.id.ok_or(USAGE)?,
             project: a.project.ok_or(USAGE)?,
             roots: a.roots,
             rules: a.rules,
+            nested_ignore: false,
             state: a.state.ok_or(USAGE)?,
             target: a.target.ok_or(USAGE)?,
         }

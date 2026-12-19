@@ -20,6 +20,10 @@ Pause all writers and stop running MCP servers. Keep independent copies of the s
 
 The reader accepts existing histories. Older clients reject the new timestamped manifests. For rollback, preserve any newer work separately and restore a matching backup of the archive and clients together. Never point an older client at a partially upgraded archive.
 
+## Development preview
+
+For the unreleased one-way workflow, follow the [signed exchange rehearsal](exchange.md). The published v0.2.0 downloads do not contain this command. Keep a test build in a separate directory and use an explicit executable path.
+
 ## Windows
 
 Download the Windows x64 ZIP and `SHA256SUMS.txt` from the [v0.2.0 release](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). In the download directory, run `Get-FileHash -Algorithm SHA256 .\mergesync-0.2.0-windows-x86_64.zip` and compare the entire hash with the entry in `SHA256SUMS.txt`. Stop if the values differ. Extract the ZIP to a fresh directory, open PowerShell there and run `.\mergesync.exe --version`. Expect `mergesync 0.2.0`. The optional helper stays inactive until an administrator installs it. The ZIP does not register an alias. The `optional` subdirectory contains `mergesync-mcp.exe` and `ms.exe`. Both can stay unused. To enable the [MCP server](mcp.md), configure its absolute path for the intended project.

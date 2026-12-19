@@ -118,7 +118,14 @@ impl Profile {
     fn validated_files(&self, repo: &Repository, item: &Revision) -> Result<Files> {
         let client = self.client(None)?;
         let data = repo.load(&item.commit, &self.id)?;
-        files::validate_snapshot(repo.0, client.project, &client.roots, client.rules, &data)?;
+        files::validate_snapshot(
+            repo.0,
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+            &data,
+        )?;
         Ok(data)
     }
 
@@ -166,6 +173,7 @@ impl Profile {
         let repo = Repository(scratch.path());
         repo.init()?;
         let store = Store {
+            signing: client.signing,
             path: client.target,
             id: &self.id,
         };

@@ -19,7 +19,29 @@ The earlier two-client SMB and interactive Windows checks below used development
 | Ubuntu protected profiles with sudo | Experimental | Isolated Ubuntu test passed missing helper, denial, scoped passwordless approval, ACL, normal sync, local reset and disable | Interactive password prompt pending |
 | macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
 | [Optional MCP](mcp.md) | Available in v0.2.0 | Local CLI and stdio tests on Windows and Ubuntu, two Windows clients over SMB on 0.1.3 | Pending |
-| Snapshot signing and encryption | Planned | Pending | Pending |
+| [Signed two-way sync](workflows/signed.md) | Experimental | [Three-client lab passed](#team-workflow-verification) | Pending |
+| Encryption for ordinary two-way sync | Planned | Pending | Pending |
+| Signed Markdown exchange | Experimental | [Three-client lab passed](#team-workflow-verification) | Combined team workflow pending |
+
+## Team workflow verification
+
+The [team workflow diagram](exchange.md#team-workflow) combines signed project updates, an optional return channel and a separate private sync profile.
+
+| Scope | Evidence |
+| --- | --- |
+| Signed routes in [0.3.0-dev.4](https://github.com/vitalyruhl/mergesync/commit/0678ca179ec169f1fefbaef5db532917e4b81873) | Passed with synthetic notes on a Windows workstation, a Windows VM and Ubuntu 24.04 under WSL. All six transfer directions matched the expected hashes. CLI and MCP checks covered reader and publisher restrictions. |
+| Signed two-way sync in dev.6 and dev.7 | A Windows workstation, Windows VM and Ubuntu 24.04 under WSL shared a synthetic SMB archive. The clients merged independent edits, required a reviewed conflict resolution and rejected an untrusted replacement key. All three verified revision 8 with dev.7. A fresh client restored identical files after independently pinning the head. |
+| Combined workflow with five local identities in dev.7 | Separate unprivileged Linux identities represented the lead, two readers, an outsider and a member's second device. Filesystem permissions blocked writes to the project share by readers and protected private data. A signed proposal reached the project only after explicit acceptance. Private two-way sync remained separate. |
+| Combined workflow with separate accounts and a shared folder provider | **Pending release verification.** Actual provider permissions, delivery behavior and operator acceptance remain unverified. |
+
+Before publishing this variant as tested on `main`, repeat the workflow with the release candidate and disposable notes.
+
+1. Use distinct accounts. Confirm the member can read project snapshots, cannot write to the project share and cannot access the lead's original workspace.
+2. Publish two revisions. Verify the key and latest head independently. Receive both revisions in order. Check that incomplete delivery and rollback fail, then restore the complete history and retry.
+3. Submit a proposal through its own share. Confirm that the original stays unchanged until the lead accepts the proposal and republishes.
+4. Sync a private note to the second device. Confirm that neither team share contains the private note and the private archive contains no project copies or proposals.
+
+Record the exact build, platforms, provider, access roles, results and any skipped checks here before changing the status. A merge alone does not establish that the workflow passed.
 
 ## Interrupted uploads
 

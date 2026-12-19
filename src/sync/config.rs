@@ -1,9 +1,14 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
+mod clean;
 mod inspection;
 mod migrate;
 mod reseed;
 mod saves;
+mod signing;
+pub use signing::Policy;
+pub(crate) use signing::Proof;
+mod upgrade;
 pub use saves::SaveOutcome;
 mod switch;
 pub(super) use inspection::history_scratch;
@@ -14,7 +19,7 @@ use super::{
     Client, Error, Journal, Result, Store, approval, digest, fail, read, save, separate,
     target_path, validate_id,
 };
-use crate::{selection, status_with_rules};
+use crate::selection;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -31,12 +36,16 @@ pub struct Remote {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing: Option<Policy>,
     schema: u32,
     pub project: PathBuf,
     pub id: String,
     pub roots: Vec<String>,
     pub state: PathBuf,
     pub rules: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nested_ignore: Option<bool>,
     pub remote: Option<Remote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     saves: Vec<saves::SaveRule>,
@@ -111,15 +120,27 @@ pub(super) fn check_cutover(state: &Path) -> Result<()> {
 fn discover(explicit: Option<&Path>, initializing: bool) -> Result<(PathBuf, PathBuf)> {
     let base = home()?;
     let cwd = selection::project_directory(explicit.unwrap_or(Path::new(".")))?;
+    let mut markers = Vec::new();
     for dir in cwd.ancestors() {
         let file = binding(&base, dir)?;
-        if approval::active(dir)?
-            || file.try_exists()?
-            || explicit.is_some()
-            || marker(dir, ".git")?
-            || marker(dir, ".syncignore")?
-        {
+        let bound = approval::active(dir)? || file.try_exists()?;
+        if bound || explicit.is_some() || marker(dir, ".git")? {
+            if !markers.is_empty() {
+                if !bound {
+                    return fail("NOT_CONFIGURED");
+                }
+                let parent = Profile::read_profile(dir.to_owned(), file.clone())?;
+                if !parent.covers_markers(&markers)? {
+                    return fail("NOT_CONFIGURED");
+                }
+            }
             return Ok((dir.to_owned(), file));
+        }
+        if marker(dir, ".syncignore")? {
+            if initializing {
+                return Ok((dir.to_owned(), file));
+            }
+            markers.push(dir.join(".syncignore"));
         }
     }
     if initializing {
@@ -153,6 +174,7 @@ impl Profile {
         let (project, file) = discover(project, true)?;
         if mode == InitMode::Force {
             let mut profile = Self::read_profile(project, file)?;
+            profile.require_unsigned()?;
             approval::authorize(&profile, "init --force")?;
             let previous = selection::project_directory(&profile.state)?;
             let _lock = profile.lock_settings()?;
@@ -230,7 +252,9 @@ impl Profile {
         };
         separate(&project, &state)?;
         let mut profile = Self {
+            signing: None,
             schema: 1,
+            nested_ignore: None,
             id,
             project,
             state,
@@ -278,6 +302,7 @@ impl Profile {
             || bound.state != client.state
             || bound.target != client.target
             || bound.rules != client.rules
+            || bound.nested_ignore != client.nested_ignore
             || bound.roots != client.roots
         {
             return fail("PROTECTED_BINDING_REQUIRED");
@@ -305,8 +330,10 @@ impl Profile {
         if protected {
             profile.policy_hash = Some(digest(&bytes));
         }
-        if profile.schema != 1
-            || !profile.project.is_absolute()
+        if !matches!(
+            (profile.schema, profile.nested_ignore),
+            (1, None) | (2, Some(_))
+        ) || !profile.project.is_absolute()
             || !profile.state.is_absolute()
             || !matches!(profile.format.as_str(), "short" | "json")
             || profile.rules.as_ref().is_some_and(|p| !p.is_absolute())
@@ -319,6 +346,9 @@ impl Profile {
             return fail("INVALID_CONFIG");
         }
         validate_id(&profile.id)?;
+        if let Some(policy) = &profile.signing {
+            policy.validate()?;
+        }
         profile.file = file;
         Ok(profile)
     }
@@ -354,8 +384,7 @@ impl Profile {
     }
 
     fn check_selection(&self) -> Result<()> {
-        let roots = self.roots.iter().map(String::as_str).collect::<Vec<_>>();
-        status_with_rules(&self.project, &roots, self.rules.as_deref())?;
+        self.selected_status()?;
         let journal = self.state.join("journal.json");
         if journal.try_exists()? {
             selection::project_directory(&self.state)?;
@@ -372,12 +401,14 @@ impl Profile {
 
     fn client_for<'a>(&'a self, target: &'a Path) -> Client<'a> {
         Client {
+            signing: self.signing.as_ref(),
             id: &self.id,
             project: &self.project,
             state: &self.state,
             target,
             roots: self.roots.iter().map(String::as_str).collect(),
             rules: self.rules.as_deref(),
+            nested_ignore: self.includes_nested(),
         }
     }
 
@@ -443,17 +474,25 @@ impl Profile {
     fn set_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         self.prepare_remote(name, path)?;
         let store = Store {
+            signing: self.signing.as_ref(),
             path: self.client(None)?.target,
             id: &self.id,
         };
         if create {
             store.init()?;
         }
-        store.check()
+        store.check()?;
+        if self.signing.is_some() && !create {
+            self.client(None)?.checked_timeline()?;
+        }
+        Ok(())
     }
 
     pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         let _lock = self.lock_settings()?;
+        if create {
+            self.require_unsigned()?;
+        }
         if create && self.require_uac {
             // Validate and approve the binding before touching shared storage.
             let target = target_path(path, &self.id)?;
@@ -470,6 +509,7 @@ impl Profile {
     }
 
     pub fn remove_remote(&mut self, name: &str) -> Result<()> {
+        self.require_unsigned()?;
         let _lock = self.lock_settings()?;
         self.client(Some(name))?;
         self.remote = None;
@@ -478,7 +518,11 @@ impl Profile {
 
     pub fn test_remote(&self, name: &str) -> Result<()> {
         let client = self.client(Some(name))?;
+        if self.signing.is_some() {
+            client.checked_timeline()?;
+        }
         Store {
+            signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,
         }

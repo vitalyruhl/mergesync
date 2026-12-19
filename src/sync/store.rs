@@ -55,6 +55,18 @@ fn save_inner(
     replace: bool,
     owner: Option<(&Path, &str)>,
 ) -> Result<bool> {
+    // Only normal archive publications have an owner. Local state writes,
+    // target initialization, restart and replacement never cross the bridge.
+    #[cfg(target_os = "linux")]
+    if let Some((_, id)) = owner
+        && !replace
+        && let Some(created) = super::wsl::publish(path, id, bytes)?
+    {
+        if created && read(path)? != bytes {
+            return fail("READBACK_FAILED");
+        }
+        return Ok(created);
+    }
     let mut builder = tempfile::Builder::new();
     if owner.is_some() {
         builder.rand_bytes(super::upload::TOKEN_LEN);
@@ -108,6 +120,8 @@ fn save_inner(
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Revision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<super::config::Proof>,
     pub schema: u32,
     pub project: String,
     pub scope: String,
@@ -126,6 +140,7 @@ pub(super) struct Revision {
 }
 
 pub(super) struct Store<'a> {
+    pub signing: Option<&'a super::config::Policy>,
     pub path: &'a Path,
     pub id: &'a str,
 }
@@ -194,6 +209,14 @@ impl Store<'_> {
             return fail("TARGET_NOT_EMPTY");
         }
         let mut marker = Marker::new(self.id);
+        if let Some(policy) = self.signing {
+            if lineage.is_some() || policy.legacy != 0 {
+                return Err(INVALID);
+            }
+            marker.schema = 3;
+            marker.mode = "SIGNED_PLAINTEXT".into();
+            marker.lineage = Some(policy.archive.clone());
+        }
         if lineage.is_some() {
             marker.schema = 2;
             marker.lineage = lineage;
@@ -208,10 +231,67 @@ impl Store<'_> {
         self.lineage().map(|_| ())
     }
 
+    // A profile-only conversion still lets an independent older client write
+    // up to the first signed revision. Change the marker before reporting success.
+    // The operator must quiesce all writers, including disconnected peers.
+    pub fn seal_legacy(&self) -> Result<()> {
+        let policy = self.signing.ok_or(INVALID)?;
+        if policy.legacy == 0 {
+            return Err(INVALID);
+        }
+        directory(self.path)?;
+        let path = self.path.join(MARKER);
+        // The first verified manifest is immutable across this transition.
+        // Windows cannot replace a marker held open by the converting process.
+        let guard = open_single_file(&self.path.join("0000000000000001.json"))?;
+        guard.try_lock().map_err(|_| Error::Sync("CLIENT_BUSY"))?;
+        let mut marker: Marker = serde_json::from_slice(&read(&path)?).map_err(|_| INVALID)?;
+        if marker != Marker::new(self.id) {
+            return fail("SIGNING_TARGET_MISMATCH");
+        }
+        marker.schema = 3;
+        marker.mode = "SIGNED_PLAINTEXT".into();
+        marker.lineage = Some(policy.archive.clone());
+        save(&path, &encode(&marker)?, true)?;
+        guard.unlock()?;
+        self.check()
+    }
+
+    // The pinned WSL bridge only moves bytes. The Linux client owns trust.
+    #[cfg(windows)]
+    pub fn transport_is_signed(&self) -> Result<bool> {
+        let m: Marker =
+            serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
+        if m.schema == 3
+            && m.project == self.id
+            && m.mode == "SIGNED_PLAINTEXT"
+            && m.lineage
+                .as_ref()
+                .is_some_and(|id| crate::exchange::snapshot::decode::<32>(id).is_ok())
+        {
+            return Ok(true);
+        }
+        self.check()?;
+        Ok(false)
+    }
+
     fn lineage(&self) -> Result<Option<String>> {
         directory(self.path)?;
         let marker: Marker =
             serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
+        if let Some(policy) = self.signing {
+            if marker.schema == 3
+                && marker.project == self.id
+                && marker.mode == "SIGNED_PLAINTEXT"
+                && marker.lineage.as_ref() == Some(&policy.archive)
+            {
+                return Ok(None);
+            }
+            return fail("SIGNING_TARGET_MISMATCH");
+        }
+        if marker.schema == 3 {
+            return fail("SIGNING_TRUST_REQUIRED");
+        }
         if marker == Marker::new(self.id) {
             return Ok(None);
         }
@@ -269,6 +349,9 @@ impl Store<'_> {
         for path in paths.iter().rev() {
             let bytes = read(path)?;
             if let Ok(reset) = serde_json::from_slice::<Reset>(&bytes) {
+                if self.signing.is_some() {
+                    return fail("SIGNED_RESET_REJECTED");
+                }
                 if reset.reset_schema != 1
                     || reset.project != self.id
                     || reset.slot == 0
@@ -286,12 +369,16 @@ impl Store<'_> {
                 };
                 break;
             }
-            current.push((
-                path,
-                serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?,
-            ));
+            let item = serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?;
+            if item.schema == 3 && encode(&item)? != bytes {
+                return Err(INVALID);
+            }
+            current.push((path, item));
         }
         let history = self.validate_chain(scope, &generation, current.into_iter().rev())?;
+        if let Some(policy) = self.signing {
+            policy.verify(&history)?;
+        }
         Ok((generation, history))
     }
 
@@ -304,11 +391,15 @@ impl Store<'_> {
         let mut history: Vec<Revision> = Vec::new();
         for (index, (path, item)) in items.enumerate() {
             let slot = generation.slot.checked_add(index + 1).ok_or(INVALID)?;
-            if !matches!(
-                (item.schema, item.captured_at, item.published_at),
-                (1, None, None) | (2, Some(_), Some(_))
-            ) || item.project != self.id
-                || item.mode != MODE
+            let signed = self.signing.is_some_and(|p| index >= p.legacy);
+            if signed != (item.schema == 3)
+                || signed != item.proof.is_some()
+                || !matches!(
+                    (item.schema, item.captured_at, item.published_at),
+                    (1, None, None) | (2 | 3, Some(_), Some(_))
+                )
+                || item.project != self.id
+                || item.mode != if signed { "SIGNED_PLAINTEXT" } else { MODE }
                 || item.revision != index + 1
                 || *path != self.path.join(format!("{slot:016}.json"))
                 || !valid_oid(&item.commit)
@@ -486,6 +577,7 @@ impl Store<'_> {
         generation: &Generation,
         repo: &Repository,
         item: &mut Revision,
+        history: &[Revision],
     ) -> Result<bool> {
         if self.lineage()? != generation.lineage {
             return fail("DIVERGED_HISTORY");
@@ -494,6 +586,14 @@ impl Store<'_> {
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
         let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
+        item.published_at = Some(chrono::Utc::now());
+        if let Some(policy) = self.signing {
+            let current = self.history(&item.scope, generation)?;
+            if super::receipt(&current)? != super::receipt(history)? {
+                return Ok(false);
+            }
+            policy.sign(repo.0.parent().ok_or(INVALID)?, item, history)?;
+        }
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
         if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {
             return Err(INVALID);
@@ -503,7 +603,6 @@ impl Store<'_> {
         }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
         let path = self.path.join(format!("{slot:016}.json"));
-        item.published_at = Some(chrono::Utc::now());
         if !save_inner(&path, &encode(item)?, false, owner)? {
             return Ok(false);
         }

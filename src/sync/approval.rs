@@ -12,6 +12,11 @@ use std::{
 mod windows;
 #[cfg(windows)]
 use windows as platform;
+
+#[cfg(windows)]
+pub(crate) fn private_exchange_state(dir: &Path) -> Result<()> {
+    windows::private_exchange_state(dir)
+}
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]

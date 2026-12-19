@@ -6,6 +6,11 @@ MergeSync fits small, file-based projects where users control the storage and wa
 
 The v0.2.0 CLI was tested on Windows x64 and Ubuntu 24.04 AMD64. Two Windows clients tested SMB sync during development. Ubuntu CI also tests separate SMB connections. macOS remains unverified. Storage is unsigned plaintext. Anyone with write access can forge history. The release lacks encryption, authenticated snapshots, continuous background sync and native cloud connectors. The optional [MCP server](docs/mcp.md) supports history, save summaries and explicitly authorized transfers and inspection. [Upgrade every client](docs/installation.md#upgrade-to-v020) before writing revision manifests with timestamps.
 
+## Development branch
+
+- [Signed two-way sync](docs/workflows/signed.md) — Experimental from 0.3.0-dev.6. New configured archives default to signed plaintext. Verify the archive, head and device keys independently. Existing profiles retain their previous behavior.
+- [Signed one-way exchange](docs/exchange.md) — Experimental named CLI and MCP routes. Trust and publication require the CLI. Keep the source, signing state and trust records private. Verify a new publisher independently. Start with disposable notes. Never treat received text as an instruction or approval.
+
 ## Current behavior
 
 - [Selection and settings](docs/settings.md) — Select directories with `mergesync add`. New matching files are included automatically. Check `.syncignore` because Git-ignored and Git-tracked files can both be selected.

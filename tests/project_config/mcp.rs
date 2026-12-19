@@ -108,6 +108,8 @@ fn pending_cli_effects_require_cli_recovery() {
     fs::write(&local, &original).unwrap();
     let checkpoint = serde_json::to_vec(&j).unwrap();
     fs::write(&journal, &checkpoint).unwrap();
+    let blocked = lab.run("beta", &["config", "upgrade", "legacy"]);
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("PENDING_WORK"));
     let r = rpc(
         &lab,
         "beta",
@@ -128,6 +130,9 @@ fn pending_cli_effects_require_cli_recovery() {
     reviewed["pending"] = json!([{"commit":prior["base"],"events":[],"reviewed":prior["base"]}]);
     let checkpoint = serde_json::to_vec(&reviewed).unwrap();
     fs::write(&journal, &checkpoint).unwrap();
+    let blocked = lab.run("beta", &["config", "upgrade", "legacy"]);
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("PENDING_WORK"));
+    assert_eq!(lab.success("beta", &["config", "list", "--json"]), config);
     let r = rpc(&lab, "beta", true, &[("mergesync_sync", json!({}))]);
     assert!(r[2].to_string().contains("CLI_REQUIRED"));
     assert_eq!(fs::read(&journal).unwrap(), checkpoint);
@@ -188,7 +193,7 @@ fn read_only_tools_bound_to_configured_selection() {
         r[0]["result"]["serverInfo"]["version"],
         env!("CARGO_PKG_VERSION")
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 9);
     assert_eq!(data(&r[2])["mode"], "UNSIGNED_PLAINTEXT");
     assert_eq!(data(&r[3])["added"], json!(["notes/sub/file.md"]));
     assert!(!r[3].to_string().contains("private.rs"));
@@ -239,7 +244,7 @@ fn reject_every_cli_override_and_do_not_disclose_restart_token() {
             ("mergesync_sync", json!({})),
         ],
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 11);
     for result in &r[2..8] {
         assert_eq!(result["error"]["code"], -32602);
     }

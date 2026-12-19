@@ -6,12 +6,17 @@ use std::{
 };
 use tempfile::{TempDir, tempdir};
 
+#[path = "project_config/clean.rs"]
+mod clean;
 #[path = "project_config/deletion.rs"]
 mod deletion;
 #[path = "project_config/history.rs"]
 mod history;
 #[path = "project_config/inspection.rs"]
 mod inspection;
+#[cfg(feature = "mcp")]
+#[path = "project_config/interaction.rs"]
+mod interaction;
 #[cfg(feature = "mcp")]
 #[path = "project_config/mcp.rs"]
 mod mcp;
@@ -21,6 +26,10 @@ mod migrate;
 mod reseed;
 #[path = "project_config/saves.rs"]
 mod saves;
+#[path = "project_config/selection_upgrade.rs"]
+mod selection_upgrade;
+#[path = "project_config/signing.rs"]
+mod signing;
 #[path = "project_config/switch.rs"]
 mod switch;
 
@@ -82,6 +91,7 @@ impl Lab {
                 "origin",
                 self.dir("exchange").to_str().unwrap(),
                 "--init",
+                "--unsigned",
             ],
         );
     }

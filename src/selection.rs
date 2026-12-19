@@ -134,7 +134,10 @@ pub(super) fn approved_roots<'a>(
         for part in root.split('/') {
             validate_name(part)?;
             let lower = part.to_lowercase();
-            if filters.excluded.matches(&lower) || filters.sensitive.matches(&lower) {
+            if lower == ".syncignore"
+                || filters.excluded.matches(&lower)
+                || filters.sensitive.matches(&lower)
+            {
                 return Err(Error::UnsafePath);
             }
             // Require exact spelling even on case-insensitive filesystems. This
@@ -262,7 +265,10 @@ pub(super) fn discover(
             }
             let meta = checked(fs::symlink_metadata(entry.path())?)?;
             let path = format!("{dir}/{name}");
-            if filters.excluded.matches(&lower) || rules.matched(&path, meta.is_dir()).is_ignore() {
+            if (lower == ".syncignore" && (!meta.is_file() || name != ".syncignore"))
+                || filters.excluded.matches(&lower)
+                || rules.matched(&path, meta.is_dir()).is_ignore()
+            {
                 continue;
             }
             if filters.sensitive.matches(&lower) {
