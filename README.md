@@ -15,7 +15,7 @@ MergeSync is an open-source Rust CLI for syncing AI agent memories, project plan
 
 ## Testing the signed exchange
 
-This development branch includes [a one-way exchange for selected Markdown notes](docs/exchange.md). Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. Ordinary sync and MCP transfers remain unsigned. Installing the CLI cannot change existing sharing permissions.
+This development branch includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. Ordinary sync remains unsigned. Installing the CLI cannot change existing sharing permissions.
 
 ## Why MergeSync exists
 

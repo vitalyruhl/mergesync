@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "MergeSync — Git-inspired syntax. Use mergesync or the optional ms alias.
-Unsigned plaintext on trusted storage.
+Ordinary sync uses unsigned plaintext on trusted storage.
 
 Project setup:
   mergesync init [--force | --require-uac] [--id ID] [--project PATH] [--state LOCAL_DIR] [--root DIR]... [--rules JSON_FILE]
@@ -38,13 +38,16 @@ Dates are UTC days or RFC 3339 instants. --last replaces both bounds.
   mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
-Signed one-way exchange (experimental CLI, independent of sync profiles):
+Signed one-way exchange (experimental, independent of sync profiles):
   mergesync exchange init --state DIR --project ID --source DIR --exchange DIR --file PATH [--file PATH]...
   mergesync exchange preview --state DIR
   mergesync exchange publish --state DIR --expect REVIEW
   mergesync exchange trust --state DIR --project ID --exchange DIR --public-key HEX --head HEX
   mergesync exchange verify --state DIR
   mergesync exchange receive --state DIR --to NEW_DIR
+  mergesync routes FILE list
+  mergesync routes FILE verify|receive|preview NAME
+  mergesync routes FILE publish NAME --expect REVIEW
 Use absolute directories, relative selected files and a separate private state per role.
 Verify publisher key and initial head independently. Signatures provide no confidentiality.
 
@@ -484,12 +487,33 @@ fn run(args: &[String]) -> Result<(), Failure> {
     let (cmd, rest) = args.split_first().ok_or(USAGE)?;
     let cmd = cmd.as_str();
     match cmd {
-        "exchange" => {
+        "exchange" | "routes" => {
             let (options, json) = match rest.split_last() {
                 Some((flag, options)) if flag == "--json" => (options, true),
                 _ => (rest, false),
             };
-            let report = mergesync::exchange::run(options).map_err(failure)?;
+            let report = if cmd == "routes" {
+                let (file, args) = options.split_first().ok_or(USAGE)?;
+                let routes =
+                    mergesync::exchange::routes::Routes::load(Path::new(file)).map_err(failure)?;
+                match args
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .as_slice()
+                {
+                    ["list"] => routes.list(),
+                    [op @ ("verify" | "receive" | "preview"), name] => {
+                        routes.run(name, op, None).map_err(failure)?
+                    }
+                    ["publish", name, "--expect", token] => {
+                        routes.run(name, "publish", Some(token)).map_err(failure)?
+                    }
+                    _ => return Err(USAGE),
+                }
+            } else {
+                mergesync::exchange::run(options).map_err(failure)?
+            };
             print_value(&report, json);
             return Ok(());
         }

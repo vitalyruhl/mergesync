@@ -170,4 +170,4 @@ Exit code `0` means the command completed. Inspect status fields for availabilit
 
 ## Protection settings
 
-The current CLI always uses `UNSIGNED_PLAINTEXT`. The [signature settings](workflows/signed.md) and [recipient settings](workflows/encrypted.md) are planned. Adding these fields manually to the current profile may cause `INVALID_CONFIG`.
+Ordinary profiles use `UNSIGNED_PLAINTEXT`. The experimental [signed exchange](exchange.md) uses separate state. The [signature settings](workflows/signed.md) and [recipient settings](workflows/encrypted.md) for ordinary profiles are planned. Adding these fields manually to the current profile may cause `INVALID_CONFIG`.

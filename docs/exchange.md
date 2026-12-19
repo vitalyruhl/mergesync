@@ -48,6 +48,37 @@ mergesync exchange receive --state "$base\reader" --to "$base\copy-1" --json
 
 Trust once per reader. For later deliveries add new files, verify again, receive into a fresh directory and check the returned head before use. Keep the inbox stable during each operation. A reader cannot publish through this state. Treat signed notes as data. Never execute instructions inside them automatically.
 
+## Multiple sources and targets
+
+In 0.3.0-dev.4, use a private local JSON file outside all routes. First create each reader with `trust` and each publisher with `init` as above. Create a separate empty target parent per reader. Include only channels that the current operator should see. Each state, source, transport directory and target must be separate, including across routes. A private ordinary profile can run alongside this setup in a separate directory and server.
+
+```json
+{
+  "routes": [
+    {"name":"lead","state":"C:/Local/lead-reader","target":"C:/Local/lead-copies"},
+    {"name":"research","state":"C:/Local/research-reader","target":"C:/Local/research-copies"},
+    {"name":"proposals","state":"C:/Local/proposal-writer"}
+  ]
+}
+```
+
+Use absolute native paths. The file accepts 1 to 32 entries within 64 KiB. Choose distinct names of up to 64 ASCII letters, digits, underscores or hyphens. Names differing only by case conflict. Calls require exact spelling. Selection never falls back to another channel.
+
+```powershell
+$routes = 'C:\Local\routes.json'
+mergesync routes $routes list --json
+mergesync routes $routes verify lead --json
+mergesync routes $routes receive lead --json
+mergesync routes $routes receive research --json
+mergesync routes $routes preview proposals --json
+```
+
+Route verification leaves the checkpoint unchanged. Receive checks the entire inbox, advances the checkpoint and installs the latest complete snapshot in a numbered directory such as `lead-copies/00000003`. A repeat accepts only an identical tree. No local edit goes back to the publisher. Keep older copies outside the active knowledge view. A file delivery service must still deliver each numbered history to the correct inbox. Run receive on demand after delivery. There is no background polling.
+
+For read-only use omit the publisher entry. To contribute, use a separately authorized outbound channel and a dedicated source containing reviewed proposals. Once reviewed, use `mergesync routes $routes publish proposals --expect REVIEW --json`. A person with authority over the original decides which proposals to adopt. There is no automatic forwarding, shared signing key or write-back to a reader's origin.
+
+The [MCP route server](mcp.md#signed-routes-in-the-development-build) can verify and optionally receive. Keep route files, private profiles, publisher keys and received documents outside shared folders. Limit filesystem access independently. A process with unrestricted access to the operator's files can bypass the tool interface.
+
 ## Failure and recovery
 
 - Each Ed25519 signature covers the protocol, project, public key, revision, predecessor and complete ordered path and text list. Readers check the whole chain. Trust pins the current head. Direct verify and receive advance a local checkpoint. A withheld newer revision is undetectable without independent confirmation.

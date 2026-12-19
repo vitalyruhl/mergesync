@@ -1,4 +1,6 @@
 //! Black-box checks for signed, single-publisher exchange.
+#[path = "exchange/routes.rs"]
+mod routes;
 use serde_json::Value;
 use std::{
     fs,

@@ -1,5 +1,6 @@
 //! Experimental one-way exchange. Private state and a read-only transport
 //! for recipients are separate from ordinary synchronization profiles.
+pub mod routes;
 mod snapshot;
 mod storage;
 

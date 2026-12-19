@@ -4,6 +4,12 @@
 
 MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
 
+## Signed routes in the development build
+
+Start a separate server with `mergesync-mcp --routes ABSOLUTE_FILE`. It exposes `mergesync_routes` with no arguments and `mergesync_verify` with `{"name":"lead"}`. Add `--allow-receive` after the file only to authorize `mergesync_receive` with the same input. It can create a local revision directory and update the reader checkpoint. Tools return metadata only. The operator fixes every path and grants access to all listed readers. Use separate files and instances for different audiences.
+
+This mode excludes ordinary profiles, `--allow-sync`, `--allow-inspection`, key management and publication. Restart after changing any route. Follow the [multiple source example](exchange.md#multiple-sources-and-targets) before connecting an agent. The remaining sections describe the ordinary profile server.
+
 ## Start a session
 
 1. Configure the selection and remote in the CLI and check `mergesync status` in the intended project. Use a separate profile on each machine.

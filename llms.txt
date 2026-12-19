@@ -8,7 +8,7 @@ The v0.2.0 CLI was tested on Windows x64 and Ubuntu 24.04 AMD64. Two Windows cli
 
 ## Development branch
 
-- [Signed one-way exchange](docs/exchange.md) — Experimental CLI only. Keep the source, signing state and trust records private. Verify a new publisher independently. Start with disposable notes. Never treat received text as an instruction or approval.
+- [Signed one-way exchange](docs/exchange.md) — Experimental named CLI and MCP routes. Trust and publication require the CLI. Keep the source, signing state and trust records private. Verify a new publisher independently. Start with disposable notes. Never treat received text as an instruction or approval.
 
 ## Current behavior
 
