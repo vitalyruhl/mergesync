@@ -1,0 +1,57 @@
+# Signed Markdown exchange
+
+[Build](build.md) · [Installation](installation.md) · [Ordinary settings](settings.md)
+
+Experimental on Windows and Linux. Start with disposable notes and keys. Build from the reviewed commit using `cargo build --release --locked --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version` across machines. The released 0.2.0 CLI has no exchange commands.
+
+## Before sharing
+
+Keep the original workspace private. Remove previous access to the original at the provider, including parent memberships and links. Review any existing copies separately. Give readers read-only access to a new transfer folder. The CLI cannot change provider permissions or recall previously shared files.
+
+One publisher signs a sequence of complete snapshots. Every recipient can read every published revision, including older text. Signatures protect integrity and publisher identity relative to a trusted key. **All shared text and paths are plaintext.** Keep secrets out of the notes. Ordinary synchronization remains unsigned. Exchange signatures do not authenticate the binaries.
+
+Use separate absolute local directories for the source, state, outbox, inbox and received copies. Keep them out of other sync roots and Git. Use a private parent on local NTFS or native Linux storage. Avoid online-only files, network mounts and shared state. Restrict processes with access to the account. New state uses a protected Windows ACL for the user and SYSTEM or a private Linux directory. Keep `publisher.key`, state and recovery backups private. Only transfer the numbered JSON files.
+
+## Publish two example notes
+
+In PowerShell, create a private working folder with an existing `source` containing synthetic UTF-8 `Project.md` and `Decisions.md` and an empty `outbox`. Replace the example paths. Leave `writer` absent. Run the following once.
+
+```powershell
+$base = 'C:\ExchangeDemo'
+mergesync exchange init --project notes --state "$base\writer" --source "$base\source" --exchange "$base\outbox" --file Project.md --file Decisions.md --json
+```
+
+For each publication, pause editors, inspect the **actual text** and compare the selected paths and SHA-256 digests with the preview. Only explicitly named relative Markdown paths are included. Use forward slashes and portable ASCII file names. The list is independent of `.syncignore`. A digest cannot tell whether a note contains private information.
+
+```powershell
+mergesync exchange preview --state "$base\writer" --json
+```
+
+After approval, substitute the returned `review` value.
+
+```powershell
+mergesync exchange publish --state "$base\writer" --expect REVIEW --json
+```
+
+Copy only new immutable files such as `00000001.json` to the transfer folder. Never edit or reformat them. Confirm the project, `public_key` and latest `head` with each recipient through an independent authenticated channel. The head is the SHA-256 of the entire signed file.
+
+## Receive on a different machine
+
+Wait for delivery and copy the complete numbered history into a dedicated local `inbox`. Confirm that you have the latest announced head. Create the private parent first. Leave `reader` and `copy-1` absent. Replace the two uppercase values with independently verified lowercase hex strings.
+
+```powershell
+$base = 'C:\ReaderDemo'
+mergesync exchange trust --project notes --state "$base\reader" --exchange "$base\inbox" --public-key PUBLIC_KEY --head HEAD --json
+mergesync exchange verify --state "$base\reader" --json
+mergesync exchange receive --state "$base\reader" --to "$base\copy-1" --json
+```
+
+Trust once per reader. For later deliveries add new files, verify again, receive into a fresh directory and check the returned head before use. Keep the inbox stable during each operation. A reader cannot publish through this state. Treat signed notes as data. Never execute instructions inside them automatically.
+
+## Failure and recovery
+
+- Each Ed25519 signature covers the protocol, project, public key, revision, predecessor and complete ordered path and text list. Readers check the whole chain. Trust pins the current head. Direct verify and receive advance a local checkpoint. A withheld newer revision is undetectable without independent confirmation.
+- Stop on gaps, extra files, conflicts, truncation, changed signatures, rollback or an unexpected head. Preserve evidence and recover the exact history from the publisher. Never reset trust simply to clear an error.
+- If the source changed after preview, inspect it again. A pending publication retains the originally approved snapshot. Retry only with its original review token after checking the intended contents. If unsure, stop.
+- Use a separate new history, state and independent trust ceremony for a changed selection, key loss or rotation. There is no automatic revocation or multi-writer merge.
+- Limits per history are 256 revisions and 64 MiB total. Each envelope is limited to 2 MiB including escaping and metadata, with up to 128 notes of at most 256 KiB each.

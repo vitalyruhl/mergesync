@@ -38,6 +38,16 @@ Dates are UTC days or RFC 3339 instants. --last replaces both bounds.
   mergesync resolve --reviewed COMMIT
   mergesync push --remote GIT_REMOTE --branch GIT_BRANCH [--branch GIT_BRANCH]...
 
+Signed one-way exchange (experimental CLI, independent of sync profiles):
+  mergesync exchange init --state DIR --project ID --source DIR --exchange DIR --file PATH [--file PATH]...
+  mergesync exchange preview --state DIR
+  mergesync exchange publish --state DIR --expect REVIEW
+  mergesync exchange trust --state DIR --project ID --exchange DIR --public-key HEX --head HEX
+  mergesync exchange verify --state DIR
+  mergesync exchange receive --state DIR --to NEW_DIR
+Use absolute directories, relative selected files and a separate private state per role.
+Verify publisher key and initial head independently. Signatures provide no confidentiality.
+
 Explicit mode:
   mergesync status --project PATH [--root DIR]... [--rules JSON_FILE]
   mergesync init --target EMPTY_DIR --id ID
@@ -474,6 +484,15 @@ fn run(args: &[String]) -> Result<(), Failure> {
     let (cmd, rest) = args.split_first().ok_or(USAGE)?;
     let cmd = cmd.as_str();
     match cmd {
+        "exchange" => {
+            let (options, json) = match rest.split_last() {
+                Some((flag, options)) if flag == "--json" => (options, true),
+                _ => (rest, false),
+            };
+            let report = mergesync::exchange::run(options).map_err(failure)?;
+            print_value(&report, json);
+            return Ok(());
+        }
         #[cfg(windows)]
         "__wsl-publish" => {
             let created = sync::receive_wsl_publication(rest).map_err(failure)?;

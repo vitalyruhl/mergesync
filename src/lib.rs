@@ -1,5 +1,6 @@
 //! Discovery and versioned synchronization through trusted storage.
 
+pub mod exchange;
 mod rules;
 mod selection;
 pub mod sync;

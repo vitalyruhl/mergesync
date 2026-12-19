@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.3 (unreleased)
+
+Added an experimental [signed exchange](docs/exchange.md) for a single publisher and independently pinned readers. Explicit Markdown selection, review before signing, verified revision history and fresh local copies keep the original workspace separate. Transfer files contain plaintext. Existing synchronization profiles and MCP tools retain their original behavior.
+
 ## 0.3.0-dev.2 (unreleased)
 
 Added an [opt-in Windows publisher for WSL](docs/settings.md#publishing-from-wsl-to-an-existing-smb-archive) for existing SMB archives. A client with a pending change can retry without resetting its local history. The helper requires an exact target, a trusted Windows CLI hash and matching versions. Improved MCP discovery compatibility, legacy form cancellation and timeout handling.
