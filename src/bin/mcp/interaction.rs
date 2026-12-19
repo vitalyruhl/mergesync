@@ -19,10 +19,30 @@ struct Pending {
     id: Value,
     caller: Value,
     review: Value,
-    start: Instant,
+    deadline: Instant,
 }
 
 impl Forms {
+    pub(super) fn remaining(&self) -> Option<Duration> {
+        self.pending
+            .as_ref()
+            .map(|p| p.deadline.saturating_duration_since(Instant::now()))
+    }
+
+    pub(super) fn expire(&mut self) -> Option<Value> {
+        if self.remaining() != Some(Duration::ZERO) {
+            return None;
+        }
+        let p = self.pending.take()?;
+        Some(error(p.caller, -32000, "Elicitation timed out"))
+    }
+
+    pub(super) fn cancel(&mut self, caller: &Value) {
+        if self.pending.as_ref().is_some_and(|p| p.caller == *caller) {
+            self.pending = None;
+        }
+    }
+
     pub(super) fn matches(&self, msg: &Value) -> bool {
         self.pending.as_ref().is_some_and(|p| msg["id"] == p.id)
     }
@@ -75,6 +95,12 @@ fn reply(id: &Value, mut body: Value, modern: bool) -> Value {
         if body.get("resultType").is_none() {
             body["resultType"] = json!("complete");
         }
+        // Discovery clients use these fields to identify cacheable response types.
+        // Never reuse a tool list across local profiles or a change of permissions.
+        if body.get("supportedVersions").is_some() || body.get("tools").is_some() {
+            body["ttlMs"] = json!(0);
+            body["cacheScope"] = json!("private");
+        }
         body["_meta"]["io.modelcontextprotocol/serverInfo"] =
             json!({"name":"mergesync-mcp","version":VERSION});
     }
@@ -90,9 +116,7 @@ impl Server {
         let p = self.forms.pending.take().expect("checked response id");
         let body = match self.call(Arguments::Ordinary(Tool::ConfigCheck)) {
             Err(e) => failure(e),
-            Ok(data)
-                if data["review"] != p.review || p.start.elapsed() > Duration::from_secs(300) =>
-            {
+            Ok(data) if data["review"] != p.review || Instant::now() >= p.deadline => {
                 failure(mergesync::Error::Sync("PROFILE_CHANGED"))
             }
             Ok(_) => match choice(&msg["result"]) {
@@ -157,7 +181,11 @@ impl Server {
             ask && forms && report["ready"] == true && report["decision_required"] == true;
         if let Some((state, responses)) = retry {
             // State only binds a read-only recommendation to the recomputed preview.
-            if !eligible || !state.is_string() || state != report["review"] {
+            if !eligible
+                || !state.is_string()
+                || state != report["review"]
+                || responses.as_object().map(|r| r.len()) != Some(1)
+            {
                 return bad();
             }
             return match choice(&responses["selection"]) {
@@ -177,12 +205,7 @@ impl Server {
                 true,
             );
         }
-        if self
-            .forms
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.start.elapsed() < Duration::from_secs(300))
-        {
+        if self.forms.pending.is_some() {
             return error(id.clone(), -32000, "Another form is pending");
         }
         self.forms.next += 1;
@@ -192,8 +215,32 @@ impl Server {
             id: request["id"].clone(),
             caller: id.clone(),
             review: report["review"].clone(),
-            start: Instant::now(),
+            deadline: Instant::now() + Duration::from_secs(300),
         });
         request
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_form_releases_only_its_original_call() {
+        let mut forms = Forms {
+            pending: Some(Pending {
+                id: json!("selection-1"),
+                caller: json!(8),
+                review: json!("test"),
+                deadline: Instant::now(),
+            }),
+            ..Forms::default()
+        };
+        forms.cancel(&json!(9));
+        let expired = forms.expire().unwrap();
+        assert_eq!(expired["id"], 8);
+        assert_eq!(expired["error"]["code"], -32000);
+        assert!(forms.expire().is_none());
+        assert!(!forms.matches(&json!({"id":"selection-1"})));
     }
 }

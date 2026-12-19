@@ -93,6 +93,24 @@ fn forms_are_advisory_for_legacy_and_modern_clients() {
     let info =
         rpc(json!({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":meta}}));
     assert_eq!(info["result"]["resultType"], "complete");
+    // Discovery and tool lists depend on the launching profile and local grants.
+    let listing =
+        rpc(json!({"jsonrpc":"2.0","id":12,"method":"tools/list","params":{"_meta":meta}}));
+    for response in [&info, &listing] {
+        assert_eq!(response["result"]["ttlMs"], 0);
+        assert_eq!(response["result"]["cacheScope"], "private");
+    }
+    assert_eq!(
+        info["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "mergesync-mcp"
+    );
+    assert!(
+        listing["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "mergesync_config_check")
+    );
     let mut params = json!({"name":"mergesync_config_check","arguments":{"ask":true},"_meta":meta});
     let ask = rpc(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":params}));
     assert_eq!(
@@ -159,7 +177,29 @@ fn forms_are_advisory_for_legacy_and_modern_clients() {
     let reply: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(reply["id"], 6);
     assert_eq!(reply["result"]["structuredContent"]["choice"], "cancel");
+    // An abandoned caller must not keep the form slot or route a late reply to the next call.
+    let ask = |id: u32| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"mergesync_config_check","arguments":{"ask":true}}});
+    writeln!(input, "{}", ask(14)).unwrap();
+    line.clear();
+    output.read_line(&mut line).unwrap();
+    let pending: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(pending["method"], "elicitation/create");
+    writeln!(
+        input,
+        "{}",
+        json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":14}})
+    )
+    .unwrap();
+    writeln!(input,"{}",json!({"jsonrpc":"2.0","id":pending["id"],"result":{"action":"accept","content":{"choice":"include"}}})).unwrap();
+    writeln!(input, "{}", ask(15)).unwrap();
+    line.clear();
+    output.read_line(&mut line).unwrap();
+    let next: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(next["method"], "elicitation/create");
+    assert_ne!(next["id"], pending["id"]);
     drop(input);
+    line.clear();
+    assert_eq!(output.read_line(&mut line).unwrap(), 0);
     assert!(child.wait().unwrap().success());
     assert_eq!(lab.success("alpha", &["config", "list", "--json"]), old);
 }

@@ -64,6 +64,58 @@ fn fresh_clients_recover_complete_nested_fixture_from_either_revision() {
 }
 
 #[test]
+fn unsafe_nested_data_stops_upgrade_without_saving_changes() {
+    let lab = Lab::new();
+    lab.init();
+    let old = lab.success("alpha", &["config", "list", "--json"]);
+    let nested = lab.dir("alpha/notes/sub/.syncignore");
+    fs::write(&nested, "-----BEGIN PRIVATE KEY-----").unwrap();
+    let denied = lab.run("alpha", &["config", "upgrade", "include"]);
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("SENSITIVE_FILE"));
+    assert_eq!(lab.success("alpha", &["config", "list", "--json"]), old);
+    fs::remove_file(&nested).unwrap();
+    fs::hard_link(lab.dir("alpha/notes/sub/file.md"), &nested).unwrap();
+    assert!(
+        !lab.run("alpha", &["config", "upgrade", "include"])
+            .status
+            .success()
+    );
+    fs::remove_file(&nested).unwrap();
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("child.md"), "excluded").unwrap();
+    fs::write(lab.dir("alpha/notes/.SYNCIGNORE"), "case variant").unwrap();
+    lab.success("alpha", &["config", "upgrade", "include"]);
+    let diff: Value = serde_json::from_str(&lab.success("alpha", &["diff", "--json"])).unwrap();
+    assert_eq!(diff["added"], serde_json::json!(["notes/sub/file.md"]));
+}
+
+#[test]
+fn interrupted_cutovers_block_profile_upgrades() {
+    let lab = Lab::new();
+    lab.init();
+    let old = lab.success("alpha", &["config", "list", "--json"]);
+    let config: Value = serde_json::from_str(&old).unwrap();
+    let state = Path::new(config["state"].as_str().unwrap());
+    for (name, reason) in [
+        ("switch.pending", "SWITCH_PENDING"),
+        ("reseed.pending", "RESEED_PENDING"),
+        ("migrate.pending", "MIGRATION_PENDING"),
+    ] {
+        let marker = state.join(name);
+        fs::write(&marker, b"interrupted").unwrap();
+        let denied = lab.run("alpha", &["config", "upgrade", "include"]);
+        assert!(
+            String::from_utf8_lossy(&denied.stderr).contains(reason),
+            "{denied:?}"
+        );
+        assert_eq!(fs::read(&marker).unwrap(), b"interrupted");
+        fs::remove_file(marker).unwrap();
+        assert_eq!(lab.success("alpha", &["config", "list", "--json"]), old);
+    }
+    lab.success("alpha", &["config", "upgrade", "include"]);
+}
+
+#[test]
 fn joining_existing_legacy_archive_rejects_an_incompatible_choice() {
     let lab = Lab::new();
     lab.init();

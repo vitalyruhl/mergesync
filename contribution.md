@@ -29,7 +29,7 @@ We reserve `main` for approved releases. A maintainer may change the base branch
 
 ## Development versions
 
-The minor version follows the active development line. On `dev-v0.2.x` use `0.2.0-dev.N` and reserve `0.2.0` for the release. The suffix is the test build counter. Use the next unused number whenever changed code goes to another participant for testing, including a fix on the same branch or a new cross-client CI run with changed code. For example, `0.2.0-dev.16` is followed by `0.2.0-dev.17`. Local iterations within one candidate, unchanged reruns, rebuilds and documentation edits keep the version. Start the next minor line at `0.3.0-dev.1`. Increment the regular patch for maintenance releases. Keep `Cargo.toml` and `Cargo.lock` aligned.
+The minor version follows the active development line. On `dev-v0.3.x` use `0.3.0-dev.N` and reserve `0.3.0` for the release. The suffix is the test build counter. Use the next unused number whenever changed code goes to another participant for testing, including a fix on the same branch or a new cross-client CI run with changed code. For example, `0.3.0-dev.1` is followed by `0.3.0-dev.2`. Local iterations within one candidate, unchanged reruns, rebuilds and documentation edits keep the version. Start the next minor line at `0.4.0-dev.1`. Increment the regular patch for maintenance releases. Keep `Cargo.toml` and `Cargo.lock` aligned.
 
 Check `mergesync --version` on every test machine. Once the MCP server is available, compare its reported version with the CLI on each machine. Resolve any mismatch before running a shared test.
 

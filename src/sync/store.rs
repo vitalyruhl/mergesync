@@ -55,6 +55,18 @@ fn save_inner(
     replace: bool,
     owner: Option<(&Path, &str)>,
 ) -> Result<bool> {
+    // Only normal archive publications have an owner. Local state writes,
+    // target initialization, restart and replacement never cross the bridge.
+    #[cfg(target_os = "linux")]
+    if let Some((_, id)) = owner
+        && !replace
+        && let Some(created) = super::wsl::publish(path, id, bytes)?
+    {
+        if created && read(path)? != bytes {
+            return fail("READBACK_FAILED");
+        }
+        return Ok(created);
+    }
     let mut builder = tempfile::Builder::new();
     if owner.is_some() {
         builder.rand_bytes(super::upload::TOKEN_LEN);

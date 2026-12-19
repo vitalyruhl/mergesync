@@ -366,8 +366,16 @@ impl Server {
             Err(_) => return Some(error(Value::Null, -32700, "Parse error")),
         };
         let invalid = || Some(error(Value::Null, -32600, "Invalid request"));
-        if msg["jsonrpc"] == "2.0" && msg.get("method").is_none() && self.forms.matches(&msg) {
-            return Some(self.answer_form(&msg));
+        if msg["jsonrpc"] == "2.0" && msg.get("method").is_none() {
+            if self.forms.matches(&msg) {
+                return Some(self.answer_form(&msg));
+            }
+            // A late response after cancellation or expiry must not start a reply loop.
+            if msg.get("id").is_some()
+                && (msg.get("result").is_some() || msg.get("error").is_some())
+            {
+                return None;
+            }
         }
         let Some(method) = msg["method"].as_str() else {
             return invalid();
@@ -379,6 +387,8 @@ impl Server {
             // Notifications never execute tools, even if a caller omits the id.
             if method == "notifications/initialized" && self.phase == Phase::Starting {
                 self.phase = Phase::Ready;
+            } else if method == "notifications/cancelled" {
+                self.forms.cancel(&msg["params"]["requestId"]);
             }
             return None;
         };
@@ -391,22 +401,51 @@ impl Server {
         Some(self.dispatch(id, method, params))
     }
 
-    fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-        let mut line = Vec::new();
+    fn serve(&mut self, mut output: impl Write) -> io::Result<()> {
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        // Keep one blocking stdin reader. Only the serving thread handles requests
+        // and writes replies, including an idle pending form's timeout.
+        let (tx, rx) = mpsc::sync_channel(0);
+        std::thread::spawn(move || {
+            let mut input = io::stdin().lock();
+            loop {
+                let mut line = Vec::new();
+                let read = input
+                    .by_ref()
+                    .take((LIMIT + 1) as u64)
+                    .read_until(b'\n', &mut line)
+                    .and_then(|n| {
+                        if n > LIMIT && !line.ends_with(b"\n") {
+                            input.skip_until(b'\n')?;
+                        }
+                        Ok(line)
+                    });
+                let done = !matches!(&read, Ok(buf) if !buf.is_empty());
+                if tx.send(read).is_err() || done {
+                    break;
+                }
+            }
+        });
         loop {
-            line.clear();
-            if input
-                .by_ref()
-                .take((LIMIT + 1) as u64)
-                .read_until(b'\n', &mut line)?
-                == 0
-            {
+            let line = match self.forms.remaining() {
+                Some(wait) => match rx.recv_timeout(wait) {
+                    Ok(line) => Some(line?),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        return Err(io::ErrorKind::BrokenPipe.into());
+                    }
+                },
+                None => Some(rx.recv().map_err(|_| io::ErrorKind::BrokenPipe)??),
+            };
+            if let Some(msg) = self.forms.expire() {
+                writeln!(output, "{msg}")?;
+                output.flush()?;
+            }
+            let Some(line) = line else { continue };
+            if line.is_empty() {
                 return Ok(());
             }
             let response = if line.len() > LIMIT {
-                if !line.ends_with(b"\n") {
-                    input.skip_until(b'\n')?;
-                }
                 Some(error(Value::Null, -32600, "Request too large"))
             } else {
                 self.handle(&line)
@@ -456,7 +495,7 @@ fn main() -> ExitCode {
         inspection,
         phase: Phase::New,
     };
-    match server.serve(io::stdin().lock(), io::stdout().lock()) {
+    match server.serve(io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }

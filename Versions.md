@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.2 (unreleased)
+
+Added an [opt-in Windows publisher for WSL](docs/settings.md#publishing-from-wsl-to-an-existing-smb-archive) for existing SMB archives. A client with a pending change can retry without resetting its local history. The helper requires an exact target, a trusted Windows CLI hash and matching versions. Improved MCP discovery compatibility, legacy form cancellation and timeout handling.
+
 ## 0.3.0-dev.1 (unreleased)
 
 Opt-in [nested policy recovery](docs/settings.md#nested-policies-and-upgrades-in-030-dev1), local configuration diagnostics and [read-only clean reports](docs/settings.md#reviewing-selected-notes). The optional [MCP preview](docs/mcp.md#development-preview-of-configuration-decisions) adds advisory forms and a structured fallback. Existing selections stay unchanged until explicitly upgraded. New selection histories and schema 2 local profiles require compatible clients. Storage is still unsigned plaintext.

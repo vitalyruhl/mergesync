@@ -108,6 +108,8 @@ fn pending_cli_effects_require_cli_recovery() {
     fs::write(&local, &original).unwrap();
     let checkpoint = serde_json::to_vec(&j).unwrap();
     fs::write(&journal, &checkpoint).unwrap();
+    let blocked = lab.run("beta", &["config", "upgrade", "legacy"]);
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("PENDING_WORK"));
     let r = rpc(
         &lab,
         "beta",
@@ -128,6 +130,9 @@ fn pending_cli_effects_require_cli_recovery() {
     reviewed["pending"] = json!([{"commit":prior["base"],"events":[],"reviewed":prior["base"]}]);
     let checkpoint = serde_json::to_vec(&reviewed).unwrap();
     fs::write(&journal, &checkpoint).unwrap();
+    let blocked = lab.run("beta", &["config", "upgrade", "legacy"]);
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("PENDING_WORK"));
+    assert_eq!(lab.success("beta", &["config", "list", "--json"]), config);
     let r = rpc(&lab, "beta", true, &[("mergesync_sync", json!({}))]);
     assert!(r[2].to_string().contains("CLI_REQUIRED"));
     assert_eq!(fs::read(&journal).unwrap(), checkpoint);

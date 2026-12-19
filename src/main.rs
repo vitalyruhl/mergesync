@@ -474,6 +474,12 @@ fn run(args: &[String]) -> Result<(), Failure> {
     let (cmd, rest) = args.split_first().ok_or(USAGE)?;
     let cmd = cmd.as_str();
     match cmd {
+        #[cfg(windows)]
+        "__wsl-publish" => {
+            let created = sync::receive_wsl_publication(rest).map_err(failure)?;
+            println!("{}", if created { "CREATED" } else { "EXISTS" });
+            return Ok(());
+        }
         "--help" | "-h" if rest.is_empty() => {
             println!("{HELP}");
             return Ok(());

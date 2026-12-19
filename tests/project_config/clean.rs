@@ -62,6 +62,35 @@ fn report_is_local_deterministic_and_read_only() {
 }
 
 #[test]
+fn malformed_or_unrelated_facts_do_not_create_conflicts() {
+    let lab = Lab::new();
+    lab.init();
+    for (i, headers) in [
+        "scope: lab\nidentity: a\nperiod: now",
+        "scope: lab\nidentity: b\nperiod: now",
+        "scope: lab\nidentity: a\nperiod: past",
+        "scope: lab\nscope: lab",
+        "scope: lab\n invalid: indentation",
+        "scope: lab\ninvalid",
+        "identity: a",
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::write(
+            lab.dir(&format!("alpha/notes/{i}.md")),
+            format!("---\n{headers}\nfact: {i}\n---\n"),
+        )
+        .unwrap();
+    }
+    fs::write(lab.dir("alpha/notes/nontext.md"), [255, 254]).unwrap();
+    let report: Value =
+        serde_json::from_str(&lab.success("alpha", &["clean", "scan", "--json"])).unwrap();
+    assert_eq!(report["skipped_markdown"], 1);
+    assert_eq!(report["findings"], serde_json::json!([]));
+}
+
+#[test]
 fn report_is_bounded_and_does_not_follow_links() {
     let lab = Lab::new();
     lab.init();

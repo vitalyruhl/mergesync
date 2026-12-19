@@ -122,6 +122,25 @@ Both explicit choices require a new client to read the upgraded local profile. K
 
 Changing the selection identity on an established history fails with `SCOPE_CHANGED`. Preserve the original profile, state and target for old revisions. For a separate new history, use a fresh checkout, client state and empty target, opt in before the first capture and verify a fresh restore. Do not mix peer modes or reset history to clear this error. No in-place rewrite or automatic backfill of earlier snapshots is available. To return to the prior history use its unchanged client and matching profile.
 
+## Publishing from WSL to an existing SMB archive
+
+Some Windows shares mounted with DrvFS allow reads and ordinary renames but reject both hard links and atomic no-replace renames from Linux. A failed publication can leave a local commit pending. Keep the client state, check `mergesync status --json` and avoid a reset. Use a transport that preserves the first writer's claim.
+
+Starting in 0.3.0-dev.2, an optional bridge uses the matching Windows CLI to publish ordinary bundles and numbered manifests. It requires WSL interoperability, `/usr/bin/wslpath`, an existing trusted archive, an authenticated Windows connection and a trusted local installation protected from modification. Verify the Windows executable's SHA-256 independently. Use a shell scoped to this project. Replace all three example values.
+
+```sh
+export MERGESYNC_WSL_PUBLISHER=/mnt/c/Tools/MergeSync/example/mergesync.exe
+export MERGESYNC_WSL_PUBLISHER_SHA256='<verified 64-character SHA-256>'
+export MERGESYNC_WSL_TARGET='\\server\share\test\archive'
+mergesync status --json
+mergesync sync --json
+unset MERGESYNC_WSL_PUBLISHER MERGESYNC_WSL_PUBLISHER_SHA256 MERGESYNC_WSL_TARGET
+```
+
+The target must equal the exact UNC directory returned by `wslpath -w` for the configured archive. Keep these values outside the project and archive. Use the same version on both sides. A partial setting, a different path or a failed digest check stops publication. With all three variables absent, native publication remains the default.
+
+Linux performs selection, merge and final verification. The local Windows process receives each archive object on standard input and checks its digest, project marker and output name. Windows writes without replacing an occupied file. The bridge does not install software, mount shares, acquire credentials or handle initialization, migration, reset or local configuration edits. Use an existing supported client to initialize a new target. Storage remains unsigned plaintext. After a failure, check the target and pending status before retrying. Do not remove shared files to clear a pending operation.
+
 ## Reviewing selected notes
 
 ```sh

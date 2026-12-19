@@ -9,6 +9,11 @@ mod repository;
 mod restart;
 mod store;
 mod upload;
+#[cfg(any(windows, target_os = "linux"))]
+mod wsl;
+#[cfg(windows)]
+#[doc(hidden)]
+pub use wsl::receive as receive_wsl_publication;
 
 use crate::{Error, selection};
 use repository::Repository;
