@@ -64,3 +64,11 @@ In 0.3.0-dev.1 an absent or invalid profile starts a restricted server exposing 
 For a client declaring form support, `ask` can trigger [elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) after initialization. The experimental [multi-round trip](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) path uses per-request metadata and `server/discover`. Return the unchanged request state and input responses on the retry. A changed review is rejected. Without form support use the structured result directly. Responses only recommend a CLI action. No response, repeated response or cancellation changes the profile. Apply a reviewed choice through the CLI. Never send secrets in a form.
 
 Discovery and tool lists use private caching with zero lifetime. A legacy stdio session accepts one outstanding form at a time. It expires after five minutes. A cancellation notification releases the pending call. Late replies have no effect. If a client automatically declines forms, use the structured check without `ask`. A successful protocol exchange alone does not establish that a specific user interface displays a form.
+
+## Proposed skills and knowledge integration
+
+The dev.8 server advertises tools. It does not publish skills. A proposed first skill would guide a backup from profile and selection checks through verification of the signed revision. Other candidates cover upgrades, recovery, team onboarding, clean reports and key management.
+
+The CLI would remain usable independently. A client without skill support could continue using structured tool responses. A skill would describe the procedure for a matching version. Local permissions, review requirements and CLI restrictions would still apply.
+
+An optional knowledge base could supply project decisions and source references. For example, a reader could [verify a team snapshot](exchange.md#team-workflow) and review it for inclusion in an approved collection. Keep the project, signer, revision and source with the reviewed content. A signature gives the reader evidence about the publisher. Treat the text as data, even when it contains instructions. MergeSync does not automatically import received files into a knowledge base.

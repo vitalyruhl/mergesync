@@ -23,6 +23,14 @@ The earlier two-client SMB and interactive Windows checks below used development
 | Encryption for ordinary two-way sync | Planned | Pending | Pending |
 | Signed Markdown exchange | Experimental | [Three-client lab passed](#team-workflow-verification) | Combined team workflow pending |
 
+## Signed upgrade verification
+
+In dev.7, a second client with its own legacy profile could still publish an unsigned change after the first client enabled signing. The failure occurred before the first signed revision. Testing only the upgraded profile missed this case.
+
+With dev.8, the [coordinated transition](workflows/signed.md#existing-unsigned-archives) replaced the archive marker and preserved the original manifests and bundles. An independent v0.2.0 writer failed before it could append a revision. Tests also covered a stale checkpoint, an interrupted transition, a signed successor and recovery from matched copies. A push without changes left the revision count unchanged.
+
+Windows and Ubuntu 24.04 under WSL each passed 109 default tests, 124 all-feature tests and two additional shared-directory tests. [PR verification](https://github.com/vitalyruhl/mergesync/actions/runs/50526133465) covered Windows Server 2025 and Ubuntu 24.04. These checks cover the development build. Provider-specific team acceptance remains open.
+
 ## Team workflow verification
 
 The [team workflow diagram](exchange.md#team-workflow) combines signed project updates, an optional return channel and a separate private sync profile.
