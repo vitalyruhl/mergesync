@@ -2,6 +2,8 @@
 //! files supplied by a checkout, the synchronization target or a Git remote.
 mod audit;
 mod clean;
+mod encryption;
+pub use encryption::Encryption;
 mod identity;
 mod inspection;
 pub use identity::Identity;
@@ -40,6 +42,8 @@ pub struct Remote {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<Encryption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing: Option<Policy>,
     schema: u32,
@@ -310,6 +314,7 @@ impl Profile {
         };
         separate(&project, &state)?;
         let mut profile = Self {
+            encryption: None,
             signing: None,
             schema: 1,
             nested_ignore: None,
@@ -394,6 +399,14 @@ impl Profile {
         if let Some(policy) = &profile.signing {
             policy.validate()?;
         }
+        if let Some(encryption) = &mut profile.encryption {
+            if protected {
+                return fail("ENCRYPTED_PROTECTED_SETUP_UNSUPPORTED");
+            }
+            encryption.bind(file.with_file_name("encryption"))?;
+        } else if profile.remote.is_some() && file.with_file_name("encryption").try_exists()? {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
+        }
         profile.file = file;
         profile.author = profile.read_author()?;
         Ok(profile)
@@ -447,6 +460,7 @@ impl Profile {
 
     fn client_for<'a>(&'a self, target: &'a Path) -> Client<'a> {
         Client {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             id: &self.id,
             project: &self.project,
@@ -494,7 +508,15 @@ impl Profile {
         self.persist(true)
     }
 
+    fn check_encryption_setup(&self) -> Result<()> {
+        if self.encryption.is_none() && self.file.with_file_name("encryption").try_exists()? {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
+        }
+        Ok(())
+    }
+
     fn prepare_remote(&mut self, name: &str, path: &Path) -> Result<()> {
+        self.check_encryption_setup()?;
         if self.remote.is_some() {
             return fail("REMOTE_EXISTS");
         }
@@ -520,6 +542,7 @@ impl Profile {
     fn set_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         self.prepare_remote(name, path)?;
         let store = Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: self.client(None)?.target,
             id: &self.id,
@@ -528,7 +551,7 @@ impl Profile {
             store.init()?;
         }
         store.check()?;
-        if self.signing.is_some() && !create {
+        if (self.signing.is_some() || self.encryption.is_some()) && !create {
             self.client(None)?.checked_timeline()?;
         }
         Ok(())
@@ -537,7 +560,7 @@ impl Profile {
     pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         let _lock = self.lock_settings()?;
         if create {
-            self.require_unsigned()?;
+            self.require_no_signer()?;
         }
         if create && self.require_uac {
             // Validate and approve the binding before touching shared storage.
@@ -564,10 +587,11 @@ impl Profile {
 
     pub fn test_remote(&self, name: &str) -> Result<()> {
         let client = self.client(Some(name))?;
-        if self.signing.is_some() {
+        if self.signing.is_some() || self.encryption.is_some() {
             client.checked_timeline()?;
         }
         Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,
@@ -582,6 +606,12 @@ impl Profile {
                 let enabled = value
                     .parse::<bool>()
                     .map_err(|_| Error::Sync("INVALID_SETTING"))?;
+                if enabled {
+                    self.check_encryption_setup()?;
+                }
+                if enabled && self.encryption.is_some() {
+                    return fail("ENCRYPTED_PROTECTED_SETUP_UNSUPPORTED");
+                }
                 if enabled == self.require_uac {
                     return Ok(());
                 }

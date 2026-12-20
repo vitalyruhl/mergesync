@@ -4,6 +4,10 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.4.0-dev.1 (unreleased)
+
+[Optional archive encryption](docs/workflows/encrypted.md) for fresh ordinary profiles covers the marker, revision manifests and bundles. Each device can have its own recipient key. Include an independent recovery recipient before the first transfer. Signing remains independent. CLI and MCP report the configured mode. Existing archives and the signed exchange retain their current format. Migration, recipient changes and external connection providers remain under development.
+
 ## [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)
 
 New configured archives default to signed plaintext. Existing unsigned archives retain their mode. Follow the [upgrade guide](docs/installation.md#upgrade-to-v030) before enabling signing or restricting writers. Signing authenticates publication by a trusted key. It leaves snapshots readable. Team exchange remains experimental pending verification with separate provider accounts.

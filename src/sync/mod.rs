@@ -30,6 +30,14 @@ type Result<T> = std::result::Result<T, Error>;
 type Files = BTreeMap<String, Vec<u8>>;
 const INVALID: Error = Error::Sync("INVALID_HISTORY");
 const MODE: &str = "UNSIGNED_PLAINTEXT";
+fn protection_mode(signed: bool, encrypted: bool) -> &'static str {
+    match (signed, encrypted) {
+        (false, false) => MODE,
+        (true, false) => "SIGNED_PLAINTEXT",
+        (false, true) => "UNSIGNED_ENCRYPTED",
+        (true, true) => "SIGNED_ENCRYPTED",
+    }
+}
 fn fail<T>(msg: &'static str) -> Result<T> {
     Err(Error::Sync(msg))
 }
@@ -59,6 +67,7 @@ pub enum Decision {
 }
 
 pub struct Client<'a> {
+    pub encryption: Option<&'a config::Encryption>,
     pub signing: Option<&'a config::Policy>,
     pub id: &'a str,
     pub project: &'a Path,
@@ -199,6 +208,7 @@ fn validate_id(id: &str) -> Result<()> {
 /// missing mount point or silently reinitialize a disconnected target.
 pub fn init(path: &Path, id: &str) -> Result<()> {
     Store {
+        encryption: None,
         signing: None,
         path: &target_path(path, id)?,
         id,
@@ -255,6 +265,7 @@ impl Client<'_> {
     fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
         let journal = self.local_journal()?;
         let store = Store {
+            encryption: self.encryption,
             signing: self.signing,
             path: self.target,
             id: self.id,
@@ -291,6 +302,16 @@ impl Client<'_> {
         roots.sort_unstable();
         roots.dedup();
         let rules = self.rules.map(selection::local_rules).transpose()?;
+        if let Some(encryption) = self.encryption {
+            return Ok(digest(&encode(&(
+                "encrypted-selection-v1",
+                encryption.fingerprint()?,
+                self.nested_ignore,
+                roots,
+                policy,
+                rules,
+            ))?));
+        }
         if self.nested_ignore {
             return Ok(digest(&encode(&(
                 "nested-ignore-v1",
@@ -328,11 +349,15 @@ impl Client<'_> {
         separate(&state, &target)?;
         separate(&project, &target)?;
         let store = Store {
+            encryption: self.encryption,
             signing: self.signing,
             path: &target,
             id: self.id,
         };
         let path = state.join("journal.json");
+        if self.encryption.is_some() && matches!(action, Action::Restart | Action::Adopt(..)) {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
         if self.signing.is_some() && matches!(action, Action::Restart | Action::Adopt(..)) {
             return fail("SIGNED_OPERATION_UNSUPPORTED");
         }
@@ -374,6 +399,7 @@ impl Client<'_> {
             if configured {
                 let active = config::Profile::load()?;
                 if active.state != state
+                    || active.encryption.as_ref() != self.encryption
                     || active.signing.as_ref() != self.signing
                     || active.client(None)?.target != target
                     || active.includes_nested() != self.nested_ignore
@@ -461,12 +487,12 @@ impl Client<'_> {
             match store.timeline(&journal.scope) {
                 Ok((generation, history)) => {
                     generation.require(&journal.generation, &history)?;
-                    if self.signing.is_some() {
+                    if self.signing.is_some() || self.encryption.is_some() {
                         journal.check(&history)?;
                     }
                 }
                 Err(Error::Io(_)) => (),
-                Err(e) if self.signing.is_some() => return Err(e),
+                Err(e) if self.signing.is_some() || self.encryption.is_some() => return Err(e),
                 Err(_) => (),
             }
         }
@@ -485,11 +511,7 @@ impl Client<'_> {
         let mut report = Report {
             schema_version: 1,
             version: env!("CARGO_PKG_VERSION"),
-            mode: if self.signing.is_some() {
-                "SIGNED_PLAINTEXT"
-            } else {
-                MODE
-            },
+            mode: protection_mode(self.signing.is_some(), self.encryption.is_some()),
             remote: "OFFLINE",
             revision: None,
             applied: journal.applied,
@@ -655,7 +677,7 @@ impl Client<'_> {
         path: &Path,
     ) -> Result<()> {
         let apply = journal.applying.as_ref().ok_or(INVALID)?;
-        if self.signing.is_some() {
+        if self.signing.is_some() || self.encryption.is_some() {
             let (generation, history) = self.checked_timeline()?;
             let prefix = history.get(..apply.revision).ok_or(INVALID)?;
             if receipt(prefix)? != apply.receipt
@@ -666,6 +688,7 @@ impl Client<'_> {
             Store {
                 path: self.target,
                 id: self.id,
+                encryption: self.encryption,
                 signing: self.signing,
             }
             .verify(&generation, prefix)?;
@@ -775,7 +798,11 @@ impl Client<'_> {
                             schema: 2,
                             captured_at: None,
                             published_at: None,
-                            mode: MODE.into(),
+                            mode: protection_mode(
+                                self.signing.is_some(),
+                                self.encryption.is_some(),
+                            )
+                            .into(),
                             project: self.id.into(),
                             scope: journal.scope.clone(),
                             revision: history.len() + 1,

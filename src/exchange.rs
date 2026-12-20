@@ -33,12 +33,24 @@ pub(crate) fn new_device_key(state: &Path) -> Result<String> {
         fs::create_dir(&parent)?;
     }
     let dir = fresh(&root(&parent)?.join(&key))?;
-    let tmp = stage(&dir)?;
+    create_private_file(&dir, "publisher.key", &*seed)?;
+    Ok(key)
+}
+
+pub(crate) fn create_private_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let tmp = stage(dir)?;
     #[cfg(windows)]
     crate::sync::approval::private_exchange_state(tmp.path())?;
-    save(&tmp.path().join("publisher.key"), &*seed, false)?;
-    install(tmp, &dir)?;
-    Ok(key)
+    save(&tmp.path().join(name), bytes, false)?;
+    install(tmp, dir)
+}
+
+pub(crate) fn private_file(dir: &Path, name: &str) -> Result<fs::File> {
+    let dir = root(dir)?;
+    private(&dir.metadata()?)?;
+    let file = selection::open_single_file(&dir.join(name))?;
+    private(&file.metadata()?)?;
+    Ok(file)
 }
 
 pub(crate) fn device_key(state: &Path, key: &str) -> Result<SigningKey> {

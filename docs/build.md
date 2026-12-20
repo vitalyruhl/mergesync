@@ -42,4 +42,4 @@ For the optional storage tests, set `MERGESYNC_TEST_DIRECTORY` to an absolute pa
 
 Use a fresh disposable target for destructive recovery scenarios. Never run these experiments on working project data or an existing backup. An on-machine race test does not establish two-host SMB support for a new build.
 
-Version 0.3.0 supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md) without a build switch. [Encryption](workflows/encrypted.md) is planned for a separate release.
+Version 0.3.0 supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md). From 0.4.0-dev.1 the build also includes the [age library](https://docs.rs/age/0.13.0/age/) for [optional archive encryption](workflows/encrypted.md). No external age executable is needed. Run `cargo test --locked --all-features --test project_config encryption::` for the focused CLI and MCP checks.

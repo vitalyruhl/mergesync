@@ -11,7 +11,7 @@ use std::{env, path::Path, process::ExitCode};
 const HELP: &str = "MergeSync — Git-inspired syntax. Use mergesync or the optional ms alias.
 New archives created with remote add --init are signed by default.
 Use --unsigned only on trusted storage. Existing archives retain their mode.
-Manage trust locally. Both modes store plaintext.
+Manage trust locally. Archives remain plaintext unless encryption is configured before setup.
 
 Project setup:
   mergesync identity show | identity clear
@@ -25,6 +25,7 @@ Project setup:
   mergesync join FILE --target DIR (--dry-run | --expect TOKEN) [--json]
   mergesync add DIR... | remove DIR... | list
   mergesync remote add NAME PATH [--init [--unsigned]] | remote list | remote test NAME | remote remove NAME
+  mergesync encryption keygen | encryption configure RECIPIENT_FILE [GROUP] | encryption status
   mergesync signing status | signing enable HEAD | signing join ARCHIVE REV HEAD PUBLIC_KEY [LEGACY_COUNT]
   mergesync signing trust PUBLIC_KEY | signing rotate HEAD | signing revoke PUBLIC_KEY HEAD
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
@@ -320,6 +321,12 @@ fn project_command(
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("encryption", args) => print_value(
+            &profile
+                .encryption_command(args)
+                .map_err(|e| setup_failure(e, as_json))?,
+            as_json,
+        ),
         ("signing", args) => print_value(
             &profile
                 .signing_command(args)
@@ -623,7 +630,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
         | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save"
-        | "clean" | "signing" | "invite" | "join" | "access" | "identity" | "audit" => {}
+        | "clean" | "signing" | "encryption" | "invite" | "join" | "access" | "identity"
+        | "audit" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -901,6 +909,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
         profile.client(name).map_err(failure)?
     } else {
         Client {
+            encryption: None,
             signing: None,
             id: a.id.ok_or(USAGE)?,
             project: a.project.ok_or(USAGE)?,

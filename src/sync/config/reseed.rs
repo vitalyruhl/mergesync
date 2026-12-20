@@ -93,6 +93,7 @@ impl Profile {
         let archive = path.join("seed");
         fs::create_dir(&archive)?;
         let store = Store {
+            encryption: None,
             signing: None,
             path: &archive,
             id: &self.id,
@@ -202,6 +203,7 @@ impl Profile {
         let seed = next.state.join("seed");
         let scope = review["report"]["scope"].as_str().ok_or(INVALID)?;
         let archive = Store {
+            encryption: None,
             signing: None,
             path: &seed,
             id: &self.id,
@@ -242,6 +244,7 @@ impl Profile {
             copy_objects(&seed, &dst, &archive.objects)?;
         }
         let copied = Store {
+            encryption: None,
             signing: None,
             path: &dst,
             id: &self.id,

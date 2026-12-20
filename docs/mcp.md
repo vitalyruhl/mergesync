@@ -2,7 +2,9 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
+MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Version 0.3.0 snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
+
+In 0.4.0-dev.1 an ordinary profile prepared in the CLI can also report `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`. Use matching CLI and server versions. The existing sync and inspection permissions still apply. Local files, returned content and tool results are plaintext. Keep recipient setup, key handling and signing trust in the [CLI](workflows/encrypted.md). An unavailable key blocks decryption. Restart the server after changing the profile.
 
 ## Signed profiles in v0.3.0
 

@@ -137,6 +137,7 @@ impl Client<'_> {
         let (start, end) = q.bounds(Utc::now())?;
         let (generation, history) = self.checked_timeline()?;
         let store = Store {
+            encryption: self.encryption,
             signing: self.signing,
             path: self.target,
             id: self.id,

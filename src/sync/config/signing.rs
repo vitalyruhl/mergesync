@@ -5,7 +5,7 @@ use crate::{
         device_key, new_device_key,
         snapshot::{decode, hex},
     },
-    sync::{MODE, Revision, encode, receipt},
+    sync::{Revision, encode, protection_mode, receipt},
 };
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use serde_json::{Value, json};
@@ -14,7 +14,6 @@ mod access;
 
 const BAD: Error = Error::Sync("INVALID_SIGNING_POLICY");
 const INVALID: Error = Error::Sync("INVALID_SIGNATURE");
-const SIGNED: &str = "SIGNED_PLAINTEXT";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -146,7 +145,6 @@ impl Policy {
         }
         let key = device_key(state, &self.public_key)?;
         item.schema = 3;
-        item.mode = SIGNED.into();
         item.proof = Some(Proof {
             archive: self.archive.clone(),
             signer: self.public_key.clone(),
@@ -161,16 +159,23 @@ impl Policy {
 
 impl Profile {
     pub fn mode(&self) -> &'static str {
-        if self.signing.is_some() { SIGNED } else { MODE }
+        protection_mode(self.signing.is_some(), self.encryption.is_some())
     }
     pub(super) fn require_unsigned(&self) -> Result<()> {
+        if self.encryption.is_some() {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
+        self.require_no_signer()
+    }
+    pub(super) fn require_no_signer(&self) -> Result<()> {
         if self.signing.is_some() {
             return fail("SIGNED_OPERATION_UNSUPPORTED");
         }
         Ok(())
     }
     fn require_fresh(&self) -> Result<()> {
-        self.require_unsigned()?;
+        self.check_encryption_setup()?;
+        self.require_no_signer()?;
         if self.remote.is_some() || self.state.join("journal.json").try_exists()? {
             return fail("FRESH_PROFILE_REQUIRED");
         }
@@ -190,6 +195,7 @@ impl Profile {
         }
         self.signing = Some(Policy::create(&self.state, 0, receipt(&[])?)?);
         let store = Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: target,
             id: &self.id,
@@ -207,6 +213,7 @@ impl Profile {
         Store {
             path: client.target,
             id: client.id,
+            encryption: client.encryption,
             signing: client.signing,
         }
         .verify(&generation, &history)?;
@@ -227,6 +234,9 @@ impl Profile {
         data
     }
     fn enable_signing(&mut self, expected: &str) -> Result<Value> {
+        if self.encryption.is_some() {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
         // Persist the key and anchor before replacing the shared marker. A
         // failed second write leaves ordinary transfers blocked. Only a retry
         // for the original checkpoint may finish this local transition.
@@ -268,6 +278,7 @@ impl Profile {
             return fail("SIGNING_CHECKPOINT_MISMATCH");
         }
         Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,

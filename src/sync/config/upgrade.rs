@@ -90,6 +90,7 @@ impl Profile {
                             | "require_UAC"
                             | "nested_ignore"
                             | "signing"
+                            | "encryption"
                     )
                 }) {
                     return Ok(invalid("UNKNOWN_FIELD"));

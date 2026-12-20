@@ -250,4 +250,4 @@ The private profile directory holds optional `identity.json` and `audit.json` be
 
 ## Protection settings
 
-From 0.3.0-dev.6, `remote add origin PATH --init` creates a `SIGNED_PLAINTEXT` archive by default. Existing unsigned profiles remain `UNSIGNED_PLAINTEXT`. See [signing and migration](workflows/signed.md) for device setup and explicit unsigned initialization. The [one-way exchange](exchange.md) uses separate state. [Encryption](workflows/encrypted.md) is planned.
+From 0.3.0-dev.6, `remote add origin PATH --init` creates a `SIGNED_PLAINTEXT` archive by default. Existing unsigned profiles remain `UNSIGNED_PLAINTEXT`. See [signing and migration](workflows/signed.md) for device setup and explicit unsigned initialization. The [one-way exchange](exchange.md) uses separate state. On 0.4.0-dev.1, configure [encryption](workflows/encrypted.md) before attaching a new archive to use `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`.

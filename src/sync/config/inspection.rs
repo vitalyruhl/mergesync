@@ -176,6 +176,7 @@ impl Profile {
         let repo = Repository::new(scratch.path());
         repo.init()?;
         let store = Store {
+            encryption: client.encryption,
             signing: client.signing,
             path: client.target,
             id: &self.id,

@@ -10,6 +10,8 @@ use tempfile::{TempDir, tempdir};
 mod clean;
 #[path = "project_config/deletion.rs"]
 mod deletion;
+#[path = "project_config/encryption.rs"]
+mod encryption;
 #[path = "project_config/history.rs"]
 mod history;
 #[path = "project_config/identity.rs"]

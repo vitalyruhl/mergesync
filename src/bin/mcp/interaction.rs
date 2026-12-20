@@ -115,9 +115,9 @@ impl Server {
     pub(super) fn answer_form(&mut self, msg: &Value) -> Value {
         let p = self.forms.pending.take().expect("checked response id");
         let body = match self.call(Arguments::Ordinary(Tool::ConfigCheck)) {
-            Err(e) => failure(e),
+            Err(e) => failure(e, self.mode()),
             Ok(data) if data["review"] != p.review || Instant::now() >= p.deadline => {
-                failure(mergesync::Error::Sync("PROFILE_CHANGED"))
+                failure(mergesync::Error::Sync("PROFILE_CHANGED"), self.mode())
             }
             Ok(_) => match choice(&msg["result"]) {
                 Some(v) if msg.get("error").is_none() => v,

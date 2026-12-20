@@ -72,7 +72,7 @@ sequenceDiagram
 | AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
-| Protection | New configured archives default to signed plaintext. Unsigned mode remains available. Optional encryption is planned for v0.4.0. |
+| Protection | New configured archives default to signed plaintext. Unsigned mode remains available. The development build adds optional encryption for new archives. |
 
 **Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can corrupt storage or forge unsigned history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
 
@@ -90,7 +90,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 
 ## Workflows
 
-Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. [Encryption](docs/workflows/encrypted.md) remains planned.
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. Test the [encrypted workflow](docs/workflows/encrypted.md) with synthetic data on 0.4.0-dev.1. The released v0.3.0 client cannot use encrypted archives.
 
 ## Contribution policy
 
