@@ -55,6 +55,7 @@ enum Tool {
     ConfigCheck,
     CleanScan,
     CleanPreview,
+    Coverage,
     Status,
     Diff,
     History,
@@ -150,6 +151,10 @@ impl Tool {
             Self::ConfigCheck => (
                 "mergesync_config_check",
                 "Check local configuration. Optional ask requests advisory input only. Apply changes in the CLI.",
+            ),
+            Self::Coverage => (
+                "mergesync_coverage",
+                "Review local selection coverage, pending first capture and possible omissions or deletions without connecting or reading excluded contents.",
             ),
             Self::CleanScan => (
                 "mergesync_clean_scan",
@@ -262,6 +267,7 @@ impl Server {
             Tool::ConfigCheck,
             Tool::CleanScan,
             Tool::CleanPreview,
+            Tool::Coverage,
             Tool::Status,
             Tool::Diff,
             Tool::History,
@@ -312,6 +318,7 @@ impl Server {
             }
             Arguments::Ordinary(Tool::CleanScan) => return profile.clean_report(false),
             Arguments::Ordinary(Tool::CleanPreview) => return profile.clean_report(true),
+            Arguments::Ordinary(Tool::Coverage) => return profile.coverage_report(),
             Arguments::Saves => return profile.save_summary(),
             Arguments::History(mut query) => {
                 let limit = query.limit.unwrap_or(50);
@@ -332,27 +339,29 @@ impl Server {
             }
             Arguments::Ordinary(t) => t,
         };
-        let client = profile.client(None)?;
         let action = match tool {
             Tool::Status => Action::Status,
             Tool::Pull => Action::Pull,
             Tool::Sync => Action::Sync,
             Tool::Diff => {
-                let mut d = client.diff()?;
+                let mut d = profile.local_diff()?;
+                let warning = d.deletion_warning();
                 let total = d.added.len() + d.modified.len() + d.deleted.len();
                 let mut left = 100;
                 for paths in [&mut d.added, &mut d.modified, &mut d.deleted] {
                     paths.truncate(left);
                     left -= paths.len();
                 }
-                return Ok(
-                    json!({"mode":profile.mode(),"added":d.added,"modified":d.modified,
-                    "deleted":d.deleted,"total":total,"truncated":total>100}),
-                );
+                let mut data = json!({"mode":profile.mode(),"added":d.added,"modified":d.modified,
+                    "deleted":d.deleted,"total":total,"truncated":total>100});
+                if let Some(value) = warning {
+                    data["warning"] = json!(value);
+                }
+                return Ok(data);
             }
             _ => return Err(Error::Sync("CLI_REQUIRED")),
         };
-        Ok(json!(client.execute_mcp(action)?))
+        Ok(json!(profile.client(None)?.execute_mcp(action)?))
     }
 
     fn request(

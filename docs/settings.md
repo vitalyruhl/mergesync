@@ -94,6 +94,8 @@ Check exact spelling, including case. Compare every selected path with the inten
 
 ## Local selection
 
+From 0.4.0-dev.2, run `mergesync coverage --json` before a transfer to review [omissions, first capture and possible deletions](coverage.md).
+
 **Decide how to handle future files before creating an archive.** A directory rule such as `!/memories/` in the [example above](#notes-outside-a-checkout) includes matching new notes. A policy that excludes everything below that directory and allows only named files will skip new paths. Even an empty diff and `UP_TO_DATE` apply only to selected files. With a fixed list, compare the actual folder inventory against the selection when reviewing coverage.
 
 The exact bytes of the root `.syncignore` contribute to the selection identity. Adding another filename or changing line endings on an established history can produce `SCOPE_CHANGED`. Preserve the original policy, profile, state and archive. Review [selection compatibility](#nested-policies-and-upgrades-in-030-dev1) before starting a separate history with different rules.
@@ -196,7 +198,7 @@ mergesync clean scan --json
 mergesync clean preview --json
 ```
 
-Both commands are local and read-only. Preview adds the selection fingerprint and an empty deletion list. Review the paths and line numbers before changing anything. An unresolved link can point outside the current selection. Identical bytes can belong to distinct documents. The scanner never follows Markdown links, calls a model, rewrites notes or deletes files.
+Both commands are local and read-only. Preview adds the selection fingerprint and an empty deletion list. Review the paths and line numbers before changing anything. From 0.4.0-dev.2, [Clean](coverage.md#reviewing-markdown-with-clean) reports `reference_outside_selection` for a known excluded file, `reference_unresolved` for a missing file and `reference_unverifiable` when it lacks sufficient evidence. Identical bytes can belong to distinct documents. The scanner never follows Markdown links, calls a model, rewrites notes or deletes files.
 
 The report covers duplicate nonempty files, empty files, simple relative inline Markdown links ending in `.md`, completed checkboxes and repeated task IDs such as `T17`. For potential contradictions it compares simple `key: value` lines in a leading Markdown block delimited by `---`. A matching `scope` is required. The optional `identity`, `period` and `version` must also match. Only locations are returned. This is a limited text comparison. It cannot resolve conflicts in prose or parse arbitrary YAML.
 
@@ -250,4 +252,4 @@ The private profile directory holds optional `identity.json` and `audit.json` be
 
 ## Protection settings
 
-From 0.3.0-dev.6, `remote add origin PATH --init` creates a `SIGNED_PLAINTEXT` archive by default. Existing unsigned profiles remain `UNSIGNED_PLAINTEXT`. See [signing and migration](workflows/signed.md) for device setup and explicit unsigned initialization. The [one-way exchange](exchange.md) uses separate state. On 0.4.0-dev.1, configure [encryption](workflows/encrypted.md) before attaching a new archive to use `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`.
+From 0.3.0-dev.6, `remote add origin PATH --init` creates a `SIGNED_PLAINTEXT` archive by default. Existing unsigned profiles remain `UNSIGNED_PLAINTEXT`. See [signing and migration](workflows/signed.md) for device setup and explicit unsigned initialization. The [one-way exchange](exchange.md) uses separate state. From 0.4.0-dev.1, configure [encryption](workflows/encrypted.md) before attaching a new archive to use `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`.

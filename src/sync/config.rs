@@ -2,6 +2,7 @@
 //! files supplied by a checkout, the synchronization target or a Git remote.
 mod audit;
 mod clean;
+pub mod connector;
 mod encryption;
 pub use encryption::Encryption;
 mod identity;
@@ -9,6 +10,8 @@ mod inspection;
 pub use identity::Identity;
 mod migrate;
 mod onboarding;
+mod pending;
+mod protection;
 mod reseed;
 mod saves;
 mod signing;
@@ -42,6 +45,12 @@ pub struct Remote {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unsigned_origin: Option<(usize, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<connector::Connector>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    encryption_pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encryption: Option<Encryption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,6 +323,9 @@ impl Profile {
         };
         separate(&project, &state)?;
         let mut profile = Self {
+            unsigned_origin: None,
+            connector: None,
+            encryption_pending: false,
             encryption: None,
             signing: None,
             schema: 1,
@@ -339,6 +351,25 @@ impl Profile {
     pub fn load() -> Result<Self> {
         let (project, file) = discover(None, false)?;
         Self::read_profile(project, file)
+    }
+
+    // Explicit paths must not bypass mandatory readiness on a bound checkout.
+    // Only consult the exact project, never a containing project's profile.
+    pub(super) fn check_explicit(project: &Path) -> Result<()> {
+        let root = home()?;
+        let normalized = project.components().collect::<PathBuf>();
+        // Older profiles may have been initialized with a trailing separator.
+        for path in [&normalized, &normalized.join("")] {
+            let file = binding(&root, path)?;
+            if file.try_exists()? {
+                let active = Self::read_profile(project.to_path_buf(), file)?;
+                active.require_connector()?;
+                if active.unsigned_origin.is_some() {
+                    return fail("PROFILE_REQUIRED");
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn protected_client(client: &Client<'_>) -> Result<Option<Self>> {
@@ -396,8 +427,19 @@ impl Profile {
             return fail("INVALID_CONFIG");
         }
         validate_id(&profile.id)?;
+        if profile.connector.is_some() && (protected || profile.remote.is_none()) {
+            return fail("INVALID_CONNECTOR_BINDING");
+        }
         if let Some(policy) = &profile.signing {
             policy.validate()?;
+        }
+        if profile.encryption_pending
+            && (profile.encryption.is_some()
+                || profile.remote.is_some()
+                || profile.signing.is_some()
+                || protected)
+        {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
         }
         if let Some(encryption) = &mut profile.encryption {
             if protected {
@@ -419,6 +461,17 @@ impl Profile {
     // Serialize configuration edits with switch and reject a profile loaded
     // before another process committed a new binding.
     fn lock_settings(&self) -> Result<fs::File> {
+        let lock = self.lock_transition()?;
+        if marker(
+            self.file.parent().ok_or(Error::UnsafePath)?,
+            "successor.pending",
+        )? {
+            return fail("PROTECTION_TRANSITION_PENDING");
+        }
+        Ok(lock)
+    }
+
+    fn lock_transition(&self) -> Result<fs::File> {
         let state = selection::project_directory(&self.state)?;
         let lock = super::lock_client(&state)?;
         check_cutover(&state)?;
@@ -473,11 +526,29 @@ impl Profile {
     }
 
     pub fn client(&self, name: Option<&str>) -> Result<Client<'_>> {
+        self.require_connector()?;
         let remote = self.remote.as_ref().ok_or(Error::Sync("NO_REMOTE"))?;
         if name.is_some_and(|name| name != remote.name) {
             return fail("UNKNOWN_REMOTE");
         }
-        Ok(self.client_for(&remote.target))
+        let client = self.client_for(&remote.target);
+        if let Some(origin) = &self.unsigned_origin {
+            // Until the journal covers the full imported prefix, also check
+            // read-only requests such as history, signing status and inspect.
+            if !client
+                .local_journal()?
+                .is_some_and(|j| j.verified() >= origin.0)
+            {
+                let (_, history) = client.checked_timeline()?;
+                super::check_origin(origin, &history)?;
+            }
+        }
+        Ok(client)
+    }
+
+    pub fn local_diff(&self) -> Result<super::Changes> {
+        let remote = self.remote.as_ref().ok_or(Error::Sync("NO_REMOTE"))?;
+        self.client_for(&remote.target).diff()
     }
 
     pub fn edit_roots(&mut self, dirs: &[&str], add: bool) -> Result<()> {
@@ -509,13 +580,16 @@ impl Profile {
     }
 
     fn check_encryption_setup(&self) -> Result<()> {
-        if self.encryption.is_none() && self.file.with_file_name("encryption").try_exists()? {
+        if let Some(policy) = &self.encryption {
+            policy.check_identity()?;
+        } else if self.encryption_pending || self.file.with_file_name("encryption").try_exists()? {
             return fail("ENCRYPTION_SETUP_INCOMPLETE");
         }
         Ok(())
     }
 
     fn prepare_remote(&mut self, name: &str, path: &Path) -> Result<()> {
+        self.require_connector()?;
         self.check_encryption_setup()?;
         if self.remote.is_some() {
             return fail("REMOTE_EXISTS");
@@ -607,6 +681,7 @@ impl Profile {
                     .parse::<bool>()
                     .map_err(|_| Error::Sync("INVALID_SETTING"))?;
                 if enabled {
+                    self.require_connector()?;
                     self.check_encryption_setup()?;
                 }
                 if enabled && self.encryption.is_some() {

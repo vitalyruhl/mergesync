@@ -120,6 +120,10 @@ fn save_inner(
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Revision {
+    // Keep the original signed or unsigned statement intact when a new
+    // archive republishes the same commit under a new protection policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Box<Revision>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<super::config::Proof>,
     pub schema: u32,
@@ -459,6 +463,7 @@ impl Store<'_> {
             if item.scope != scope {
                 return fail("SCOPE_CHANGED");
             }
+            super::config::Policy::verify_originals(&item, history.last())?;
             history.push(item);
         }
         Ok(history)
@@ -650,7 +655,16 @@ impl Store<'_> {
             return fail("DIVERGED_HISTORY");
         }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
-        let path = self.path.join(format!("{slot:016}.json"));
+        let name = format!("{slot:016}.json");
+        super::config::connector::publish(
+            self.path,
+            self.id,
+            &generation.bundle_name(&item.bundle_sha256),
+            &bytes,
+            &name,
+            &manifest,
+        )?;
+        let path = self.path.join(name);
         if !save_inner(&path, &manifest, false, owner)? {
             return Ok(false);
         }

@@ -111,7 +111,8 @@ impl Policy {
         let profile = Profile::load()?;
         if profile.signing.as_ref() != Some(self)
             || profile.id != store.id
-            || profile.client(None)?.target != store.path
+            || (profile.client(None)?.target != store.path
+                && !super::super::connector::permits_staging(&profile, store.path))
         {
             return fail("PROFILE_CHANGED");
         }

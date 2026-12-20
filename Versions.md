@@ -4,6 +4,20 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.4.0-dev.3 (unreleased)
+
+- Check the migrated history against its verified checkpoint and recheck the selected signing identity before completing a protection change.
+- Recheck the profile, selection and captured bytes after interrupted connector operations. Reconcile a lost acknowledgement before applying a reviewed resolution.
+- Verify the signing checkpoint over the configured connection with `connector run signing-status`. Document [shared and project-specific recovery recipients](docs/workflows/encrypted.md#recovery-across-projects).
+- Build Windows and Debian review packages with the same offline dependency notice checks. Rehearse a Windows upgrade using a disposable signed profile.
+
+## 0.4.0-dev.2 (unreleased)
+
+- [Change recipients or migrate history](docs/workflows/protection-changes.md) into a separate archive after checking the preview. Keep the original archive. Returning to plaintext requires an extra confirmation.
+- Use [CLI connectors](docs/connectors.md) to request a connection, transfer signed encrypted objects, verify storage and release the job's use of the connection. Shared work and outbound backups use separate destinations.
+- Check [selection coverage](docs/coverage.md) with the CLI or MCP. Clean distinguishes missing, excluded and unverifiable links and highlights potential deletions. The reports are read-only.
+- Incomplete key setup blocks plaintext initialization even after loss of the key directory. A missing identity also blocks offline transfers. Verify preserved publisher statements during history reads.
+
 ## 0.4.0-dev.1 (unreleased)
 
 [Optional archive encryption](docs/workflows/encrypted.md) for fresh ordinary profiles covers the marker, revision manifests and bundles. Each device can have its own recipient key. Include an independent recovery recipient before the first transfer. Signing remains independent. CLI and MCP report the configured mode. Existing archives and the signed exchange retain their current format. Migration, recipient changes and external connection providers remain under development.

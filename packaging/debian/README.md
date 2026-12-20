@@ -78,7 +78,7 @@ bash packaging/debian/test-signing.sh "$work/archive"
 
 ## Build from a release tag
 
-Use an ordinary user on Ubuntu with Git, a recent native Rust toolchain, build-essential, dpkg-dev and Python 3. Check that `cargo`, `rustc` and `rustdoc` resolve to the intended toolchain. The first build used Ubuntu 24.04.5 AMD64 and Rust 1.91.1. The packaging scripts live in the development checkout and accept the release source tree as a separate input.
+Use an ordinary user on Ubuntu with Git, a recent native Rust toolchain, build-essential, dpkg-dev and Python 3.11 or newer. Check that `cargo`, `rustc` and `rustdoc` resolve to the intended toolchain. The first build used Ubuntu 24.04.5 AMD64 and Rust 1.91.1. The packaging scripts live in the development checkout and accept the release source tree as a separate input.
 
 Run these commands from the MergeSync repository root in Bash. Choose a directory without spaces for the build. Use a fresh output directory for each build.
 

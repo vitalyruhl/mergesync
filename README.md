@@ -90,7 +90,7 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 
 ## Workflows
 
-Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. Test the [encrypted workflow](docs/workflows/encrypted.md) with synthetic data on 0.4.0-dev.1. The released v0.3.0 client cannot use encrypted archives.
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. Test the [encrypted workflow](docs/workflows/encrypted.md) with synthetic data on 0.4.0-dev.3. Review [selection coverage](docs/coverage.md), [changing recipients](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md) before a rehearsal. The released v0.3.0 client cannot use encrypted archives.
 
 ## Contribution policy
 

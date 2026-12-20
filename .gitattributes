@@ -1,3 +1,6 @@
 /LICENSE -text
+/packaging/notice-sources/**/LICENSE-* -text
+# Preserve the final blank line in the upstream license verbatim.
+/packaging/notice-sources/age/LICENSE-APACHE whitespace=-blank-at-eof
 /packaging/debian/*.sh text eol=lf
 /tests/storage/* text eol=lf

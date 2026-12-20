@@ -43,3 +43,24 @@ For the optional storage tests, set `MERGESYNC_TEST_DIRECTORY` to an absolute pa
 Use a fresh disposable target for destructive recovery scenarios. Never run these experiments on working project data or an existing backup. An on-machine race test does not establish two-host SMB support for a new build.
 
 Version 0.3.0 supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md). From 0.4.0-dev.1 the build also includes the [age library](https://docs.rs/age/0.13.0/age/) for [optional archive encryption](workflows/encrypted.md). No external age executable is needed. Run `cargo test --locked --all-features --test project_config encryption::` for the focused CLI and MCP checks.
+
+For 0.4.0-dev.3, run these additional tests with Git available and a local temporary directory that permits links. The local SFTP rehearsal in `tests/storage/connector_sftp.md` requires an existing OpenSSH SFTP server executable. It uses process pipes and disposable directories.
+
+```sh
+cargo test --locked --all-features --test project_config protection::
+cargo test --locked --all-features --test project_config clean::
+cargo test --locked --all-features --test connector
+```
+
+## Review packages
+
+Use Python 3.11 or newer. After a locked native build, run the offline checks from the source root. The output directory must be new.
+
+```sh
+python -IB packaging/test_notices.py
+python -IB packaging/notices.py target/notice-review
+```
+
+The collector uses the host's normal and build dependencies. It copies notices from the exact crates used for the build. For crates that omit the texts, `packaging/notice-sources/manifest.json` pins the package checksum, upstream source and text digest. Review new versions against their upstream repositories before updating the manifest. An unknown omission stops packaging. The bundled `NOTICE-source.txt` files record the provenance of these additional texts.
+
+See `packaging/windows/README.md` for the portable ZIP and upgrade check, `packaging/debian/README.md` for the Debian packages and `tests/storage/pilot_sftp.md` for the separate Windows SFTP test worker. The worker is excluded from both packages.

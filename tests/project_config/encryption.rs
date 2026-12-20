@@ -70,6 +70,136 @@ fn connect(l: &Lab, user: &str, info: &Value) {
 }
 
 #[test]
+fn identity_attachment_and_public_records_restore_after_loss_of_all_profiles() {
+    let (l, info) = fixture(true);
+    let policy = json(&l, "recovery", &["encryption", "status"]);
+    let original = json(&l, "recovery", &["config", "list"]);
+    let attachment = l.dir("saved.agekey");
+    let source = Path::new(original["state"].as_str().unwrap())
+        .parent()
+        .unwrap()
+        .join("encryption/identity.agekey");
+    fs::copy(source, &attachment).unwrap();
+    fs::rename(l.dir("local-home"), l.dir("offline")).unwrap();
+    l.success("beta", &["init", "--id", "private-lab", "--root", "notes"]);
+    let fresh = json(&l, "beta", &["config", "list"]);
+    let target = Path::new(fresh["state"].as_str().unwrap())
+        .parent()
+        .unwrap()
+        .join("encryption");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&target).unwrap();
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(&target).unwrap();
+    fs::copy(attachment, target.join("identity.agekey")).unwrap();
+    let restored = json(&l, "beta", &["encryption", "status"]);
+    assert_eq!(restored["recipient"], policy["recipient"]);
+    let group = policy["group"].as_str().unwrap();
+    let configured = json(
+        &l,
+        "beta",
+        &["encryption", "configure", "../group.txt", group],
+    );
+    assert_eq!(configured["fingerprint"], policy["fingerprint"]);
+    connect(&l, "beta", &info);
+    l.success("beta", &["restore"]);
+    assert_eq!(
+        fs::read(l.dir("beta/notes/sub/file.md")).unwrap(),
+        b"client A"
+    );
+    assert_eq!(
+        json(&l, "beta", &["signing", "status"])["head"],
+        info["head"]
+    );
+}
+
+#[test]
+fn one_recovery_recipient_restores_separate_projects_without_becoming_a_publisher() {
+    let l = Lab::new();
+    for source in ["recovery", "isolated"] {
+        fs::create_dir_all(l.dir(source).join("notes")).unwrap();
+        fs::write(l.dir(source).join(".syncignore"), b"*.tmp\n").unwrap();
+        let public = key(&l, source);
+        fs::write(l.dir(source).join("public.txt"), public).unwrap();
+        l.success(source, &["encryption", "configure", "public.txt"]);
+    }
+
+    let mut groups = std::collections::BTreeSet::new();
+    for (device, recovery) in [
+        ("alpha", "recovery"),
+        ("beta", "recovery"),
+        ("other", "isolated"),
+    ] {
+        let project = l.dir(device);
+        fs::create_dir_all(project.join("notes")).unwrap();
+        fs::write(project.join(".syncignore"), b"*.tmp\n").unwrap();
+        fs::write(project.join("notes/example.md"), device).unwrap();
+        l.success(device, &["init", "--id", device, "--root", "notes"]);
+        let key = json(&l, device, &["encryption", "keygen"]);
+        let recipient = fs::read_to_string(l.dir(recovery).join("public.txt")).unwrap();
+        let recipients = l.dir(&format!("{device}.txt"));
+        let list = recipients.to_str().unwrap();
+        fs::write(
+            list,
+            format!("{}\n{recipient}", key["recipient"].as_str().unwrap()),
+        )
+        .unwrap();
+        let cfg = json(&l, device, &["encryption", "configure", list]);
+        let group = cfg["group"].as_str().unwrap();
+        assert!(groups.insert(group.to_owned()));
+
+        let target = l.dir(&format!("archive-{device}"));
+        fs::create_dir(&target).unwrap();
+        let archive = target.to_str().unwrap();
+        l.success(device, &["remote", "add", "origin", archive, "--init"]);
+        l.success(device, &["sync"]);
+        let checkpoint = json(&l, device, &["signing", "status"]);
+        fs::rename(project, l.dir(&format!("offline-{device}"))).unwrap();
+
+        let copy = format!("restore-{device}");
+        fs::create_dir_all(l.dir(&copy).join("notes")).unwrap();
+        fs::write(l.dir(&copy).join(".syncignore"), b"*.tmp\n").unwrap();
+        l.success(&copy, &["init", "--id", device, "--root", "notes"]);
+        l.success(
+            &copy,
+            &["encryption", "reuse", l.dir("recovery").to_str().unwrap()],
+        );
+        let configure = ["encryption", "configure", list, group];
+        if recovery == "isolated" {
+            assert!(!l.run(&copy, &configure).status.success());
+            continue;
+        }
+        assert_eq!(
+            json(&l, &copy, &configure)["fingerprint"],
+            cfg["fingerprint"]
+        );
+        l.success(
+            &copy,
+            &[
+                "signing",
+                "join",
+                checkpoint["archive"].as_str().unwrap(),
+                "1",
+                checkpoint["head"].as_str().unwrap(),
+                checkpoint["public_key"].as_str().unwrap(),
+            ],
+        );
+        l.success(&copy, &["remote", "add", "origin", archive]);
+        l.success(&copy, &["restore"]);
+        assert_eq!(
+            fs::read_to_string(l.dir(&copy).join("notes/example.md")).unwrap(),
+            device
+        );
+        let check = json(&l, &copy, &["signing", "status"]);
+        assert_eq!(check["head"], checkpoint["head"]);
+        assert_ne!(check["public_key"], checkpoint["public_key"]);
+    }
+}
+
+#[test]
 fn encrypted_archives_hide_metadata_and_recover_with_independent_keys() {
     for signed in [true, false] {
         let (l, info) = fixture(signed);
@@ -271,6 +401,117 @@ fn encrypted_history_rejects_replay_below_the_pinned_checkpoint() {
     assert!(!l.run("beta", &["sync"]).status.success());
     assert_eq!(fs::read(l.dir("beta/notes/sub/file.md")).unwrap(), b"new");
     assert!(!l.dir("exchange/0000000000000002.json").exists());
+}
+
+#[test]
+fn missing_identity_directory_keeps_the_profile_pending_until_explicit_retry() {
+    let l = Lab::new();
+    let original = key(&l, "alpha");
+    let state = PathBuf::from(
+        json(&l, "alpha", &["config", "list"])["state"]
+            .as_str()
+            .unwrap(),
+    );
+    let dir = state.parent().unwrap().join("encryption");
+    fs::rename(&dir, l.dir("missing")).unwrap();
+    let target = l.dir("exchange");
+    for mode in [vec!["--init"], vec!["--init", "--unsigned"]] {
+        let mut cmd = vec!["remote", "add", "origin", target.to_str().unwrap()];
+        cmd.extend(mode);
+        assert!(!l.run("alpha", &cmd).status.success());
+    }
+    assert!(!state.join("signing").exists());
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    let retried = json(&l, "alpha", &["encryption", "keygen"]);
+    assert_ne!(retried["recipient"], original);
+    fs::write(l.dir("group.txt"), retried["recipient"].as_str().unwrap()).unwrap();
+    json(&l, "alpha", &["encryption", "configure", "../group.txt"]);
+    l.success(
+        "alpha",
+        &[
+            "remote",
+            "add",
+            "origin",
+            target.to_str().unwrap(),
+            "--init",
+        ],
+    );
+    assert_eq!(json(&l, "alpha", &["sync"])["mode"], "SIGNED_ENCRYPTED");
+}
+
+#[test]
+fn missing_local_key_blocks_capture_even_when_storage_is_offline() {
+    let (l, _) = fixture(true);
+    let state = PathBuf::from(
+        json(&l, "alpha", &["config", "list"])["state"]
+            .as_str()
+            .unwrap(),
+    );
+    let before = fs::read(state.join("journal.json")).unwrap();
+    fs::rename(
+        state.parent().unwrap().join("encryption"),
+        l.dir("lost-key"),
+    )
+    .unwrap();
+    fs::rename(l.dir("exchange"), l.dir("offline")).unwrap();
+    fs::write(l.dir("alpha/notes/sub/file.md"), b"new").unwrap();
+    let out = l.run("alpha", &["sync"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ENCRYPTION_KEY_UNAVAILABLE"));
+    assert_eq!(before, fs::read(state.join("journal.json")).unwrap());
+}
+
+#[test]
+fn missing_configured_key_does_not_leave_partial_signing_state() {
+    let l = Lab::new();
+    let recipient = key(&l, "alpha");
+    fs::write(l.dir("group.txt"), recipient).unwrap();
+    json(&l, "alpha", &["encryption", "configure", "../group.txt"]);
+    let state = PathBuf::from(
+        json(&l, "alpha", &["config", "list"])["state"]
+            .as_str()
+            .unwrap(),
+    );
+    let dir = state.parent().unwrap().join("encryption");
+    fs::rename(&dir, l.dir("missing")).unwrap();
+    let target = l.dir("exchange");
+    let cmd = [
+        "remote",
+        "add",
+        "origin",
+        target.to_str().unwrap(),
+        "--init",
+    ];
+    assert!(!l.run("alpha", &cmd).status.success());
+    assert!(!state.join("signing").exists());
+    fs::rename(l.dir("missing"), dir).unwrap();
+    let mut unsigned = cmd.to_vec();
+    unsigned.push("--unsigned");
+    l.success("alpha", &unsigned);
+    assert_eq!(json(&l, "alpha", &["sync"])["mode"], "UNSIGNED_ENCRYPTED");
+}
+
+#[test]
+fn signed_encrypted_join_refuses_a_spurious_unsigned_prefix() {
+    let (l, info) = fixture(true);
+    assert!(
+        !l.run(
+            "beta",
+            &[
+                "signing",
+                "join",
+                info["archive"].as_str().unwrap(),
+                "1",
+                info["head"].as_str().unwrap(),
+                info["public_key"].as_str().unwrap(),
+                "1"
+            ]
+        )
+        .status
+        .success()
+    );
+    connect(&l, "beta", &info);
+    l.success("beta", &["pull"]);
 }
 
 #[test]

@@ -197,22 +197,5 @@ fn selected_status(
     extra: Option<&Path>,
     nested: bool,
 ) -> Result<Status, Error> {
-    let project = selection::project_directory(project)?;
-    let json = extra.map(selection::local_rules).transpose()?;
-    let names = rules::NameRules::load(json.as_deref(), nested)?;
-    let mut result = Status {
-        selection: Selection::NeedsRoots,
-        files: Vec::new(),
-    };
-    if roots.is_empty() {
-        return Ok(result);
-    }
-    let approved = selection::approved_roots(&project, roots, &names)?;
-    let Some(policy) = selection::policy(&project)? else {
-        result.selection = Selection::NeedsPolicy;
-        return Ok(result);
-    };
-    result.files = selection::discover(&project, &approved, &policy, &names)?;
-    result.selection = Selection::Ready;
-    Ok(result)
+    selection::scan(project, roots, extra, nested, None)
 }

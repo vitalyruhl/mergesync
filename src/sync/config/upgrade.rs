@@ -91,6 +91,9 @@ impl Profile {
                             | "nested_ignore"
                             | "signing"
                             | "encryption"
+                            | "encryption_pending"
+                            | "unsigned_origin"
+                            | "connector"
                     )
                 }) {
                     return Ok(invalid("UNKNOWN_FIELD"));

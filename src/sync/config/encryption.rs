@@ -34,6 +34,13 @@ fn identity(dir: &Path) -> Result<pq::Identity> {
 }
 
 impl Encryption {
+    pub(super) fn recipient_ids(&self) -> std::collections::BTreeSet<String> {
+        self.recipients
+            .iter()
+            .map(|r| digest(r.as_bytes()))
+            .collect()
+    }
+
     pub(super) fn bind(&mut self, dir: PathBuf) -> Result<()> {
         self.dir = dir;
         if self.group.len() != 64
@@ -58,6 +65,10 @@ impl Encryption {
             return fail("NOT_AN_ENCRYPTION_RECIPIENT");
         }
         Ok(local)
+    }
+
+    pub(in crate::sync) fn check_identity(&self) -> Result<()> {
+        self.key().map(drop)
     }
 
     pub(in crate::sync) fn fingerprint(&self) -> Result<String> {
@@ -103,6 +114,17 @@ impl Profile {
         if args == ["status"] {
             return self.encryption_report();
         }
+        if args == ["recipients"] {
+            let policy = self.encryption.as_ref().ok_or(BAD)?;
+            let entries: Vec<_> = policy
+                .recipients
+                .iter()
+                .map(|r| json!({"recipient":r,"id":digest(r.as_bytes())}))
+                .collect();
+            return Ok(
+                json!({"fingerprint":policy.fingerprint()?,"group":policy.group,"recipients":entries}),
+            );
+        }
         let _lock = self.lock_settings()?;
         if self.remote.is_some()
             || self.encryption.is_some()
@@ -111,11 +133,26 @@ impl Profile {
         {
             return fail("FRESH_PROFILE_REQUIRED");
         }
-        if args == ["keygen"] {
+        if args == ["keygen"] || matches!(args, ["reuse", _]) {
             if dir.try_exists()? {
                 return fail("ENCRYPTION_KEY_EXISTS");
             }
-            let key = pq::Identity::generate();
+            let key = if let ["reuse", previous] = args {
+                let (project, file) = discover(Some(Path::new(previous)), false)?;
+                let source = Self::read_profile(project, file)?;
+                if source.require_uac || source.project == self.project {
+                    return Err(BAD);
+                }
+                source.encryption.ok_or(BAD)?.key()?
+            } else {
+                pq::Identity::generate()
+            };
+            // Validate reuse before changing the profile. Record the intent
+            // before writing a key so a lost directory cannot allow plaintext.
+            if !self.encryption_pending {
+                self.encryption_pending = true;
+                self.persist(true)?;
+            }
             let secret = key.to_string();
             exchange::create_private_file(&dir, KEY_FILE, secret.expose_secret().as_bytes())?;
             return self.encryption_report();
@@ -146,6 +183,7 @@ impl Profile {
         policy.bind(dir)?;
         policy.key()?;
         let fingerprint = policy.fingerprint()?;
+        self.encryption_pending = false;
         self.encryption = Some(policy);
         self.persist(true)?;
         self.record_change("encryption.configure", Value::Null, json!(fingerprint))?;
@@ -160,7 +198,9 @@ impl Profile {
             } else {
                 None
             };
-            return Ok(json!({"configured":false,"recipient":recipient}));
+            return Ok(
+                json!({"configured":false,"pending":self.encryption_pending,"recipient":recipient}),
+            );
         };
         Ok(
             json!({"configured":true,"recipient":policy.key()?.to_public().to_string(),

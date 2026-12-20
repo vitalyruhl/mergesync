@@ -4,7 +4,9 @@
 
 MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Version 0.3.0 snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
 
-In 0.4.0-dev.1 an ordinary profile prepared in the CLI can also report `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`. Use matching CLI and server versions. The existing sync and inspection permissions still apply. Local files, returned content and tool results are plaintext. Keep recipient setup, key handling and signing trust in the [CLI](workflows/encrypted.md). An unavailable key blocks decryption. Restart the server after changing the profile.
+From 0.4.0-dev.1 an ordinary profile prepared in the CLI can also report `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`. Use matching CLI and server versions. The existing sync and inspection permissions still apply. Local files, returned content and tool results are plaintext. Keep recipient setup, key handling and signing trust in the [CLI](workflows/encrypted.md). An unavailable key blocks decryption. Restart the server after changing the profile.
+
+From 0.4.0-dev.2, [connector profiles](connectors.md) require explicit CLI runs. The MCP server never starts providers. Local coverage, Clean and diff remain available. A call requiring storage, including `mergesync_status`, returns `CONNECTOR_REQUIRED`. Restart after any profile change.
 
 ## Signed profiles in v0.3.0
 
@@ -52,6 +54,7 @@ Pass `{}` unless a tool below specifies arguments. Unknown arguments are rejecte
 | Tool | Effect |
 | --- | --- |
 | `mergesync_config_check` | Check the local profile. Optional `{"ask":true}` requests an advisory form when available. |
+| `mergesync_coverage` | From 0.4.0-dev.2, check [selection coverage](coverage.md), first capture, possible omissions and deletion warnings locally. |
 | `mergesync_clean_scan` | Read-only review of the configured selection. Returns locations and finding types. |
 | `mergesync_clean_preview` | Adds the selection fingerprint and an empty deletion list. |
 | `mergesync_status` | Report revision, local state, pending work and conflicts. |

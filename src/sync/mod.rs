@@ -124,6 +124,10 @@ fn receipt(history: &[Revision]) -> Result<String> {
 
 #[derive(Serialize, Deserialize)]
 struct Journal {
+    // Loaded from the local profile, including when restoring an older
+    // revision. Never let a journal update lower the migration checkpoint.
+    #[serde(skip)]
+    unsigned_origin: Option<(usize, String)>,
     #[serde(default)]
     generation: Generation,
     project: String,
@@ -142,11 +146,31 @@ struct Journal {
 }
 
 impl Journal {
+    fn empty(id: &str, scope: String, generation: Generation) -> Result<Self> {
+        Ok(Self {
+            unsigned_origin: None,
+            generation,
+            project: id.into(),
+            scope,
+            applied: 0,
+            recheck: None,
+            base: None,
+            pending: Vec::new(),
+            known: Vec::new(),
+            receipt: receipt(&[])?,
+            conflict: None,
+            applying: None,
+        })
+    }
+
     fn verified(&self) -> usize {
         self.recheck.unwrap_or(self.applied)
     }
 
     fn check(&self, history: &[Revision]) -> Result<()> {
+        if let Some(origin) = &self.unsigned_origin {
+            check_origin(origin, history)?;
+        }
         let n = self.verified();
         if n > history.len()
             || receipt(&history[..n])? != self.receipt
@@ -221,6 +245,28 @@ fn separate(a: &Path, b: &Path) -> Result<()> {
     let b = b.to_str().ok_or(Error::UnsafePath)?.to_lowercase();
     if Path::new(&a).starts_with(&b) || Path::new(&b).starts_with(&a) {
         return Err(Error::UnsafePath);
+    }
+    Ok(())
+}
+
+fn check_origin((n, head): &(usize, String), history: &[Revision]) -> Result<()> {
+    if *n == 0 || history.len() < *n || receipt(&history[..*n])? != *head {
+        return fail("DIVERGED_HISTORY");
+    }
+    Ok(())
+}
+
+fn check_fresh_state(state: &Path, signed: bool) -> Result<()> {
+    for entry in fs::read_dir(state)? {
+        let entry = entry?;
+        if entry.file_name() == "client.lock" {
+            continue;
+        }
+        if signed && entry.file_name() == "signing" {
+            selection::directory(&entry.path())?;
+            continue;
+        }
+        return fail("STATE_NOT_EMPTY");
     }
     Ok(())
 }
@@ -342,6 +388,9 @@ impl Client<'_> {
     }
 
     fn execute_inner(&self, action: Action<'_>, mcp: bool, configured: bool) -> Result<Report> {
+        if let Some(policy) = self.encryption {
+            policy.check_identity()?;
+        }
         let target = target_path(self.target, self.id)?;
         let state = selection::project_directory(self.state)?;
         let project = selection::project_directory(self.project)?;
@@ -381,43 +430,41 @@ impl Client<'_> {
             }
         }
         let mut save_profile = None;
+        let mut unsigned_origin = None;
         let lock = if !status {
-            let lock_path = state.join("client.lock");
             if !path.try_exists()? {
-                for entry in fs::read_dir(&state)? {
-                    let entry = entry?;
-                    if self.signing.is_some() && entry.file_name() == "signing" {
-                        continue;
-                    }
-                    if entry.path() != lock_path {
-                        return fail("STATE_NOT_EMPTY");
-                    }
-                }
+                check_fresh_state(&state, self.signing.is_some())?;
             }
             let guard = lock_client(&state)?;
             config::check_cutover(&state)?;
-            if configured {
-                let active = config::Profile::load()?;
-                if active.state != state
-                    || active.encryption.as_ref() != self.encryption
-                    || active.signing.as_ref() != self.signing
-                    || active.client(None)?.target != target
-                    || active.includes_nested() != self.nested_ignore
-                    || active.rules.as_deref() != self.rules
-                    || active.id != self.id
-                    || active.roots != self.roots
-                {
-                    return fail("PROFILE_CHANGED");
-                }
-                repo.author = active.author.clone();
-                if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
-                    save_profile = Some(active);
-                }
-            }
             Some(guard)
         } else {
             None
         };
+        // Revalidate even a read-only request from a long-lived client.
+        // Registration may have made a connection helper mandatory.
+        if configured {
+            let active = config::Profile::load()?;
+            if active.project != project
+                || active.state != state
+                || active.encryption.as_ref() != self.encryption
+                || active.signing.as_ref() != self.signing
+                || active.client(None)?.target != target
+                || active.includes_nested() != self.nested_ignore
+                || active.rules.as_deref() != self.rules
+                || active.id != self.id
+                || active.roots != self.roots
+            {
+                return fail("PROFILE_CHANGED");
+            }
+            repo.author = active.author.clone();
+            unsigned_origin = active.unsigned_origin.clone();
+            if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
+                save_profile = Some(active);
+            }
+        } else if protected.is_none() {
+            config::Profile::check_explicit(&project)?;
+        }
         let live = files::snapshot(&project, &self.roots, self.rules, self.nested_ignore)?;
         let scope = self.scope()?;
         let mut journal: Journal = if let Some(j) = self.local_journal()? {
@@ -458,19 +505,7 @@ impl Client<'_> {
             {
                 return fail("FRESH_RESTORE_REQUIRED");
             }
-            let j = Journal {
-                generation,
-                project: self.id.into(),
-                scope,
-                applied: 0,
-                recheck: None,
-                base: None,
-                pending: Vec::new(),
-                known: Vec::new(),
-                receipt: receipt(&[])?,
-                conflict: None,
-                applying: None,
-            };
+            let j = Journal::empty(self.id, scope, generation)?;
             if !status {
                 fs::create_dir(&repo_dir)?;
                 repo.init()?;
@@ -478,7 +513,11 @@ impl Client<'_> {
             }
             j
         };
+        journal.unsigned_origin = unsigned_origin;
         if matches!(action, Action::Restart | Action::Adopt(..)) {
+            if journal.unsigned_origin.is_some() {
+                return fail("PROTECTION_TRANSITION_UNSUPPORTED");
+            }
             return self.restart(action, &store, &repo, &mut journal, &live, &path);
         }
         // A connected peer must choose before any local capture or product push.
@@ -589,7 +628,18 @@ impl Client<'_> {
                 Some(commit) => repo.load(commit, self.id)? != live,
                 None => !live.is_empty(),
             };
-            let candidate = if capture || reviewed.is_some() {
+            // A lost connector reply can leave the reviewed snapshot queued
+            // even though its merge was committed. Reuse that exact source.
+            let retry_review = config::connector::is_active()
+                && reviewed.is_some()
+                && journal
+                    .pending
+                    .last()
+                    .is_some_and(|pending| pending.reviewed == reviewed);
+            if retry_review && capture {
+                return fail("SOURCE_CHANGED");
+            }
+            let candidate = if !retry_review && (capture || reviewed.is_some()) {
                 Some(repo.capture(&live, &last.into_iter().collect::<Vec<_>>(), self.id)?)
             } else {
                 None
@@ -677,7 +727,10 @@ impl Client<'_> {
         path: &Path,
     ) -> Result<()> {
         let apply = journal.applying.as_ref().ok_or(INVALID)?;
-        if self.signing.is_some() || self.encryption.is_some() {
+        if config::connector::backup_active() {
+            return fail("BACKUP_TARGET_ADVANCED");
+        }
+        if self.signing.is_some() || self.encryption.is_some() || config::connector::is_active() {
             let (generation, history) = self.checked_timeline()?;
             let prefix = history.get(..apply.revision).ok_or(INVALID)?;
             if receipt(prefix)? != apply.receipt
@@ -711,10 +764,12 @@ impl Client<'_> {
             self.nested_ignore,
             &after,
         )?;
+        config::connector::recheck(self.target, self.id)?;
         files::apply(self.project, live, &after)?;
         if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)? != after {
             return fail("APPLY_INCOMPLETE");
         }
+        config::connector::recheck_after_apply(self.target, self.id)?;
         journal.finish(
             (apply.revision != 0).then(|| apply.commit.clone()),
             apply.revision,
@@ -735,6 +790,24 @@ impl Client<'_> {
         for _ in 0..8 {
             let mut history = store.history(&journal.scope, &journal.generation)?;
             journal.check(&history)?;
+            // Backup clients may recognize their own lost acknowledgements.
+            // They never reconcile another writer into the working directory.
+            if config::connector::backup_active() {
+                for (index, r) in history.iter().skip(journal.verified()).enumerate() {
+                    if journal
+                        .pending
+                        .get(index)
+                        .is_none_or(|p| p.commit != r.commit || p.commit != r.source)
+                        || self.signing.is_some_and(|s| {
+                            r.proof
+                                .as_ref()
+                                .is_none_or(|proof| proof.signer != s.public_key)
+                        })
+                    {
+                        return fail("BACKUP_TARGET_ADVANCED");
+                    }
+                }
+            }
             if let Some(revision) = restore {
                 let n = revision.unwrap_or(history.len());
                 if n == 0 || n > history.len() {
@@ -752,11 +825,23 @@ impl Client<'_> {
             let mut retry = false;
             for pending in &journal.pending {
                 let local = repo.load(&pending.commit, self.id)?;
-                let already_sent = history
+                let sent = history
                     .iter()
                     .skip(journal.verified())
-                    .any(|r| r.source == pending.commit);
-                if !already_sent && (local != remote || pending.reviewed.is_some()) {
+                    .find(|r| r.source == pending.commit);
+                if let (Some(item), Some(reviewed)) = (sent, &pending.reviewed)
+                    && config::connector::is_active()
+                    && (item.previous.as_ref() != Some(reviewed)
+                        || repo.load(&item.commit, self.id)? != local
+                        || self.signing.is_some_and(|policy| {
+                            item.proof
+                                .as_ref()
+                                .is_none_or(|proof| proof.signer != policy.public_key)
+                        }))
+                {
+                    return fail("DIVERGED_HISTORY");
+                }
+                if sent.is_none() && (local != remote || pending.reviewed.is_some()) {
                     let result = if let Some(reviewed) = &pending.reviewed {
                         if tip.as_ref() == Some(reviewed) {
                             Ok(local.clone())
@@ -794,6 +879,7 @@ impl Client<'_> {
                             )?
                         };
                         let mut item = Revision {
+                            original: None,
                             proof: None,
                             schema: 2,
                             captured_at: None,
@@ -832,7 +918,11 @@ impl Client<'_> {
             {
                 continue;
             }
+            config::connector::recheck(store.path, store.id)?;
             if remote != *live {
+                if config::connector::backup_active() {
+                    return fail("BACKUP_TARGET_ADVANCED");
+                }
                 files::validate(
                     self.state,
                     self.project,
@@ -863,6 +953,16 @@ impl Client<'_> {
 }
 
 impl Changes {
+    pub fn deletion_warning(&self) -> Option<&'static str> {
+        if self.deleted.is_empty() {
+            None
+        } else if self.added.is_empty() && self.modified.is_empty() {
+            Some("DELETION_ONLY")
+        } else {
+            Some("DELETION_REVIEW")
+        }
+    }
+
     fn between(mut old: Files, live: &Files) -> Self {
         let mut changes = Self::default();
         for (name, data) in live {

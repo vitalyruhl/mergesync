@@ -38,6 +38,13 @@ jobs:
         run: cargo +stable test --locked --test shared_target -- --ignored
       - name: Build release binaries
         run: cargo +stable build --locked --release --all-features
+      - name: Verify native package notices offline
+        run: |
+          python -IB packaging/test_notices.py
+          python -IB packaging/notices.py target/notice-review
+      - name: Test Windows package checks
+        if: runner.os == 'Windows'
+        run: python -IB packaging/windows/test_package.py
       - name: Test two-client storage changes and CLI and MCP compatibility
         run: python -IB tests/storage/flow.py target/release
       - name: Test separate SMB connections, interrupted cutover and protected profiles

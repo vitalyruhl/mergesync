@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 fn baseline(item: &Revision, generation: Generation) -> Result<Journal> {
     Ok(Journal {
+        unsigned_origin: None,
         generation,
         project: item.project.clone(),
         scope: item.scope.clone(),
@@ -104,6 +105,7 @@ impl Profile {
         };
         store.initialize(generation.lineage.clone())?;
         let mut item = Revision {
+            original: None,
             proof: None,
             schema: 2,
             captured_at: None,
