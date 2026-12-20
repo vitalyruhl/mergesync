@@ -31,12 +31,20 @@ pub(crate) fn directory(path: &Path) -> Result<(), Error> {
 // Inspect the opened handle as well as the directory entry. A hard link
 // could otherwise expose bytes from outside the approved tree.
 pub(crate) fn open_single_file(path: &Path) -> Result<File, Error> {
+    open_checked(path, false)
+}
+
+fn open_checked(path: &Path, _edit_attributes: bool) -> Result<File, Error> {
     let mut options = File::options();
     options.read(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+        if _edit_attributes {
+            // FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES. No content writes.
+            options.access_mode(0x80 | 0x100);
+        }
     }
     #[cfg(unix)]
     {
@@ -60,6 +68,21 @@ pub(crate) fn open_single_file(path: &Path) -> Result<File, Error> {
         }
     }
     Ok(file)
+}
+
+#[cfg(windows)]
+pub(crate) fn clear_scratch_readonly(path: &Path) -> Result<(), Error> {
+    let file = open_checked(path, true)?;
+    let mut permissions = file.metadata()?.permissions();
+    if permissions.readonly() {
+        #[allow(
+            clippy::permissions_set_readonly_false,
+            reason = "Windows-only DOS read-only attribute on a checked temporary Git file"
+        )]
+        permissions.set_readonly(false);
+        file.set_permissions(permissions)?;
+    }
+    Ok(())
 }
 
 pub(super) fn project_directory(path: &Path) -> Result<PathBuf, Error> {
@@ -128,9 +151,50 @@ pub(super) fn approved_roots<'a>(
     roots: &[&'a str],
     filters: &NameRules,
 ) -> Result<Vec<&'a str>, Error> {
+    check_roots(project, roots, filters, None)
+}
+
+// Only a fresh ordinary setup may plan missing components. A disappeared
+// selection must never turn into an empty snapshot during a normal scan.
+pub(crate) fn plan_roots(
+    project: &Path,
+    roots: &[&str],
+    extra: Option<&Path>,
+    nested: bool,
+) -> Result<Vec<String>, Error> {
+    let json = extra.map(local_rules).transpose()?;
+    let filters = NameRules::load(json.as_deref(), nested)?;
+    let mut missing = Vec::new();
+    check_roots(project, roots, &filters, Some(&mut missing))?;
+    Ok(missing)
+}
+
+pub(crate) fn create_roots(project: &Path, missing: &[String]) -> Result<(), Error> {
+    for name in missing {
+        let path = project.join(name);
+        let parent = path.parent().ok_or(Error::UnsafePath)?;
+        project_directory(parent)?;
+        if parent != project {
+            reject_checkout(parent)?;
+        }
+        fs::create_dir(&path)?;
+        directory(&path)?;
+        reject_checkout(&path)?;
+    }
+    Ok(())
+}
+
+fn check_roots<'a>(
+    project: &Path,
+    roots: &[&'a str],
+    filters: &NameRules,
+    mut missing: Option<&mut Vec<String>>,
+) -> Result<Vec<&'a str>, Error> {
     let mut approved = Vec::new();
+    let mut planned = std::collections::BTreeMap::new();
     for &root in roots {
         let mut current = project.to_owned();
+        let mut absent = false;
         for part in root.split('/') {
             validate_name(part)?;
             let lower = part.to_lowercase();
@@ -143,21 +207,43 @@ pub(super) fn approved_roots<'a>(
             // Require exact spelling even on case-insensitive filesystems. This
             // also prevents short-name aliases from bypassing name checks.
             let mut found = false;
-            for child in fs::read_dir(&current)? {
-                let name = child?.file_name();
-                if let Some(name) = name.to_str()
-                    && name.to_lowercase() == lower
-                {
-                    if found || name != part {
-                        return Err(Error::UnsafePath);
+            if !absent {
+                for child in fs::read_dir(&current)? {
+                    let name = child?.file_name();
+                    if let Some(name) = name.to_str()
+                        && name.to_lowercase() == lower
+                    {
+                        if found || name != part {
+                            return Err(Error::UnsafePath);
+                        }
+                        found = true;
                     }
-                    found = true;
                 }
             }
-            if !found {
-                return Err(Error::UnsafePath);
-            }
             current.push(part);
+            if !found {
+                let paths = missing.as_deref_mut().ok_or(Error::UnsafePath)?;
+                if !absent {
+                    match fs::symlink_metadata(&current) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                        Err(e) => return Err(e.into()),
+                        Ok(_) => return Err(Error::UnsafePath),
+                    }
+                }
+                absent = true;
+                let name = current
+                    .strip_prefix(project)
+                    .map_err(|_| Error::UnsafePath)?
+                    .to_str()
+                    .ok_or(Error::UnsafePath)?
+                    .replace('\\', "/");
+                match planned.insert(name.to_lowercase(), name.clone()) {
+                    Some(previous) if previous != name => return Err(Error::UnsafePath),
+                    None => paths.push(name),
+                    _ => {}
+                }
+                continue;
+            }
             directory(&current)?;
             reject_checkout(&current)?;
         }

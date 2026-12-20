@@ -42,6 +42,10 @@ pub(crate) fn new_device_key(state: &Path) -> Result<String> {
 }
 
 pub(crate) fn device_key(state: &Path, key: &str) -> Result<SigningKey> {
+    load_device_key(state, key).map_err(|error| error.setup("read", "signing_key"))
+}
+
+fn load_device_key(state: &Path, key: &str) -> Result<SigningKey> {
     let dir = root(&state.join("signing").join(key))?;
     private(&dir.metadata()?)?;
     let secret = signing_key(&dir)?;

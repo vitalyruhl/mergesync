@@ -6,6 +6,12 @@ MergeSync v0.2.0 includes an optional stdio server. The CLI works independently.
 
 ## Signed profiles in the development build
 
+From dev.11, history includes `source_commit`, the result `commit`, the publication key `signer` on signed revisions and optional display metadata in `author`. Treat all display values as untrusted text. Names never grant access. [Label settings and local audit](settings.md#snapshot-identity-and-local-audit) are CLI-only.
+
+From dev.10, [folder permissions](workflows/access.md) apply to the configured client, including MCP transfers. A denied change returns `WRITE_DENIED`. Inspect the combined diff locally and preserve any unsubmitted work. Only the CLI can change the policy. Restart existing servers after a grant changes.
+
+The CLI inherits the caller's filesystem permissions. A separately launched stdio server uses its own process environment and tool allowlist. Pin both to the same [private workspace](settings.md#keep-a-private-workspace-together). Restart the server after enrollment. Invitation creation, join, signing and trust remain CLI operations. From dev.9 tool errors preserve the error code and include a next step, with an OS error category when available. Stop on a missing selection and inspect the original data before attempting another transfer.
+
 For [signed two-way sync](workflows/signed.md), granting `--allow-sync` permits publication with the local device key, including selected deletions. Manage keys and trust with the CLI and restart the server after changes. Use a separate reader route for read-only access to someone else's project.
 
 ## Signed routes in the development build

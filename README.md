@@ -15,6 +15,8 @@ MergeSync is an open-source Rust CLI for syncing AI agent memories, project plan
 
 ## Testing the signed exchange
 
+The v0.3 candidate adds [folder permissions](docs/workflows/access.md) and [optional Git author labels](docs/settings.md#snapshot-identity-and-local-audit). Publisher trust follows the verified key. The combined team workflow remains experimental pending acceptance with separate provider accounts.
+
 See [how a team can receive project notes while keeping personal notes private](docs/exchange.md#team-workflow) and [what has been tested](docs/status.md#team-workflow-verification).
 
 This development branch includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. For two-way editing, try a separate [signed profile](docs/workflows/signed.md). Installing the CLI cannot change existing sharing permissions.

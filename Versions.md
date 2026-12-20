@@ -4,6 +4,26 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 0.3.0-dev.13 (unreleased)
+
+A missing or inaccessible publisher key now carries a `signing_key` diagnostic with recovery guidance. The underlying error code is preserved. The client never generates a replacement key on retry.
+
+## 0.3.0-dev.12 (unreleased)
+
+Windows clients now clear read-only flags on single-link Git pack files in disposable repositories before cleanup. Tests cover both accepted and rejected updates from a restricted peer.
+
+## 0.3.0-dev.11 (unreleased)
+
+The [snapshot identity](docs/settings.md#snapshot-identity-and-local-audit) settings add optional display labels to future Git commits. CLI and MCP history distinguish these labels from the verified publisher key and show the source and result commits. The archive format is unchanged. The local CLI audit records label, trust and access changes. Team workflows remain experimental.
+
+## 0.3.0-dev.10 (unreleased)
+
+Signed profiles can limit a device to reading the archive or exchanging changes under specific directories and exact file names. Clients review a local policy change against the verified head, check changes before capture and validate incoming revisions before applying them. See [folder permissions](docs/workflows/access.md).
+
+## 0.3.0-dev.9 (unreleased)
+
+Fresh ordinary initialization can preview and create missing selected directories. CLI and MCP errors include recovery guidance. Signed clients can export public enrollment metadata and preview a verified restore before accepting an invitation. Existing client homes, trust and archive formats remain unchanged.
+
 ## 0.3.0-dev.8 (unreleased)
 
 Converting an existing archive to signed mode now replaces its marker before reporting success. This prevents a second legacy client from publishing before the first signed change. Earlier snapshots remain unsigned. See [transition and recovery](docs/workflows/signed.md#existing-unsigned-archives). Exchange operations now explicitly release their file lock when they finish.

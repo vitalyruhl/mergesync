@@ -378,6 +378,7 @@ impl Store<'_> {
         let history = self.validate_chain(scope, &generation, current.into_iter().rev())?;
         if let Some(policy) = self.signing {
             policy.verify(&history)?;
+            policy.check_history_access(self, &generation, &history)?;
         }
         Ok((generation, history))
     }
@@ -584,15 +585,16 @@ impl Store<'_> {
         }
         item.captured_at = Some(repo.capture_time(&item.source)?);
         let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
-        let owner = Some((repo.0.parent().ok_or(INVALID)?, self.id));
+        let owner = Some((repo.path.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
         item.published_at = Some(chrono::Utc::now());
         if let Some(policy) = self.signing {
+            policy.check_publication(repo, self.id, item)?;
             let current = self.history(&item.scope, generation)?;
             if super::receipt(&current)? != super::receipt(history)? {
                 return Ok(false);
             }
-            policy.sign(repo.0.parent().ok_or(INVALID)?, item, history)?;
+            policy.sign(repo.path.parent().ok_or(INVALID)?, item, history)?;
         }
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
         if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {

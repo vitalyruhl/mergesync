@@ -246,7 +246,7 @@ impl Client<'_> {
     pub fn diff(&self) -> Result<Changes> {
         let live = files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?;
         let old = match self.local_journal()?.and_then(|j| j.base) {
-            Some(id) => Repository(&self.state.join("history.git")).load(&id, self.id)?,
+            Some(id) => Repository::new(&self.state.join("history.git")).load(&id, self.id)?,
             None => Files::new(),
         };
         Ok(Changes::between(old, &live))
@@ -283,10 +283,13 @@ impl Client<'_> {
     }
 
     fn scope(&self) -> Result<String> {
+        self.scope_for(read(&self.project.join(".syncignore"))?)
+    }
+
+    fn scope_for(&self, policy: Vec<u8>) -> Result<String> {
         let mut roots = self.roots.clone();
         roots.sort_unstable();
         roots.dedup();
-        let policy = read(&self.project.join(".syncignore"))?;
         let rules = self.rules.map(selection::local_rules).transpose()?;
         if self.nested_ignore {
             return Ok(digest(&encode(&(
@@ -334,7 +337,7 @@ impl Client<'_> {
             return fail("SIGNED_OPERATION_UNSUPPORTED");
         }
         let repo_dir = state.join("history.git");
-        let repo = Repository(&repo_dir);
+        let mut repo = Repository::new(&repo_dir);
         let status = matches!(action, Action::Status);
         let protected = config::Profile::protected_client(self)?;
         if let Some(profile) = &protected {
@@ -380,6 +383,7 @@ impl Client<'_> {
                 {
                     return fail("PROFILE_CHANGED");
                 }
+                repo.author = active.author.clone();
                 if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
                     save_profile = Some(active);
                 }
@@ -555,6 +559,9 @@ impl Client<'_> {
         let mut partial = false;
         let publishing = restore.is_none() && !matches!(action, Action::Pull);
         if publishing {
+            if let Some(policy) = self.signing {
+                policy.check_local_access(&repo, self.id, journal.base.as_deref(), &live)?;
+            }
             let last = journal.last();
             let capture = match last {
                 Some(commit) => repo.load(commit, self.id)? != live,

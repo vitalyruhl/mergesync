@@ -97,7 +97,7 @@ Suggests: sudo, acl
 Homepage: https://github.com/vitalyruhl/mergesync
 Description: Merge selected project files through a trusted shared folder
  MergeSync tracks revisions, combines independent edits and reports conflicts.
- Snapshots are unsigned plaintext. Use only trusted storage.
+ Snapshots use signed or unsigned plaintext. Use only trusted storage.
 EOF
 dpkg-deb --root-owner-group --build "$root" "$out/$name"
 if [[ ${3:-} == --with-mcp ]]; then

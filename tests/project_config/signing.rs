@@ -1,4 +1,6 @@
 use super::*;
+#[path = "signing/access.rs"]
+mod access;
 fn cmd(lab: &Lab, user: &str, args: &[&str]) -> Value {
     let mut args = args.to_vec();
     args.push("--json");
@@ -87,6 +89,35 @@ fn signed_round_trip_rejects_strangers_tampering_rollback_and_downgrade() {
             .success()
     );
     assert_eq!(fs::read(file).unwrap(), raw);
+}
+
+#[test]
+fn missing_publisher_key_stops_with_recovery_guidance() {
+    let l = setup();
+    let signed = info(&l, "alpha");
+    let config = cmd(&l, "alpha", &["config", "list"]);
+    let key = Path::new(config["state"].as_str().unwrap())
+        .join("signing")
+        .join(signed["public_key"].as_str().unwrap())
+        .join("publisher.key");
+    let offline = key.with_extension("offline");
+    fs::rename(&key, &offline).unwrap();
+    let note = l.dir("alpha/notes/sub/file.md");
+    fs::write(&note, b"preserve").unwrap();
+    let out = l.run("alpha", &["sync", "--json"]);
+    assert!(!out.status.success());
+    let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(err["role"], "signing_key");
+    assert_eq!(err["kind"], "NotFound");
+    assert!(err["next"].as_str().unwrap().contains("private"));
+    assert!(!err.to_string().contains("publisher.key"));
+    assert!(!l.dir("exchange/0000000000000002.json").exists());
+    assert_eq!(fs::read(&note).unwrap(), b"preserve");
+    fs::rename(offline, key).unwrap();
+    l.success("alpha", &["sync"]);
+    let end = info(&l, "alpha");
+    assert_eq!(end["public_key"], signed["public_key"]);
+    assert_eq!(end["revision"], 2);
 }
 
 #[test]

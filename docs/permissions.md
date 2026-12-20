@@ -15,6 +15,10 @@ The host-local setting `require_UAC` defaults to `false`. Each client enforces i
 | Ordinary configured `push`, `pull`, `sync` | Allowed | Allowed | Allowed | Allowed |
 | Automatic local saves within an allowed transfer, using registered rules only | Allowed | Allowed | Allowed | Allowed |
 | `init` | Allowed | Allowed | Approval | Blocked |
+| Fresh ordinary `init --dry-run` and `join` preview or acceptance (dev.9) | Allowed | Blocked | Blocked | Blocked |
+| `invite create` on an ordinary signed profile (dev.9) | Allowed | Blocked | Blocked | Blocked |
+| [`access show` and `access set`](workflows/access.md) on an ordinary signed profile (dev.10) | Allowed | Blocked | Blocked | Blocked |
+| [`identity` and `audit`](settings.md#snapshot-identity-and-local-audit) on an ordinary profile (dev.11) | Allowed | Blocked | Blocked | Blocked |
 | `add`, `remove` | Allowed | Allowed | Approval | Blocked |
 | `remote add`, `remote remove` | Allowed | Allowed | Approval | Blocked |
 | `remote switch --dry-run` | Allowed | Blocked | Allowed | Blocked |

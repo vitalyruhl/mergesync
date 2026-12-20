@@ -12,6 +12,30 @@ Run commands from the project or a subdirectory. Discovery walks upward to the c
 
 **Git overlap.** MergeSync uses the selected working files, including untracked, Git-ignored or Git-tracked paths. A received deletion removes a selected working file even when Git tracks it. Product Git's index and commits stay unchanged. A staged edit remains staged with a separate working-tree deletion. Exclude files in `.syncignore` or keep them outside the selected directories if only Git should manage them. Review your selection before syncing. Keep other writers paused throughout the transfer.
 
+## Keep a private workspace together
+
+For a new standalone project, place the data and the private client directory side by side under one persistent, user-only workspace. Keep that workspace outside Git, shared folders and any parent synchronization selection. The project root here is `work`. Its sibling `private` holds the local profile, destination, history, trust decisions and device key. No global setting change is required.
+
+```text
+workspace/
+  private/
+  work/
+    .syncignore
+    notes/
+```
+
+In PowerShell, start in the private workspace containing an existing `work` directory. Set the override for this process only. Use the same absolute home and working directory for each CLI session and the optional MCP server.
+
+```powershell
+$env:MERGESYNC_HOME = Join-Path $PWD 'private'
+Set-Location -LiteralPath .\work
+mergesync init --id demo --root notes --dry-run --json
+```
+
+From dev.9 the preview reports missing directories, policy presence, the source of the configuration home and whether state exists. It checks paths without testing writes. Remove `--dry-run` to initialize a new ordinary profile. A sandbox can redirect the default home or deny access even when the binary is installed system-wide. Confirm write permission for the local data and private state. For a receiver using an [invitation](workflows/signed.md#invite-a-new-client), skip the actual init and use the join preview instead.
+
+Before moving an existing client, review its binding and pending changes. Changing the home can hide an existing identity. Never put the private directory inside the data tree, copy a peer's state or consume settings from an incoming project.
+
 ## Preview before connecting a target
 
 Create a disposable folder named `demo` with these files.
@@ -50,7 +74,7 @@ Both views cover `notes/.drafts/next.md` and `notes/README`. Add a new Markdown 
 
 ## Local selection
 
-- Choose a local project explicitly. Repeat `--root` for each approved directory. Use exact spelling, project-relative paths and forward slashes. Roots must exist. Overlapping roots produce one entry per file.
+- Choose a local project explicitly. Repeat `--root` for each approved directory. Use exact spelling, project-relative paths and forward slashes. From dev.9, a fresh ordinary `init` creates missing selected directories after checking the requested paths. Existing profiles, scans, protected initialization and `add` require existing directories. Overlapping roots produce one entry per file.
 - The single UTF-8 `.syncignore` at the project root can narrow the approved scope. Product Git ignores have no effect. The policy size limit is 1 MiB. Without any effective rules or approved roots, the result contains no files.
 - Inside the approved trees, unmatched files are eligible by default. For an allowlist, start with `/*` and reopen every required parent as in the example. A rule like `*.*` misses extensionless names.
 - The supported [Git ignore](https://git-scm.com/docs/gitignore) subset includes comments, blank lines, `/` anchoring, directory suffixes, `*`, `?`, simple character classes, recursive `**` and ordered `!` exceptions. Matching is case-sensitive, equivalent to testing with `core.ignoreCase=false`. An excluded directory prunes its descendants. Escaped patterns, braces, drive paths, empty path segments and traversal components are unsupported.
@@ -167,6 +191,36 @@ Use at most one output flag. The default is `--short` unless configured otherwis
 | `fingerprint` | SHA-256 of the sorted entries, each encoded as UTF-8 path, a zero byte and the 64 ASCII hex characters of its digest |
 
 Exit code `0` means the command completed. Inspect status fields for availability and pending work. Code `1` indicates an operational error such as `IO_ERROR`, `INVALID_POLICY`, `UNSAFE_PATH`, `SENSITIVE_FILE` or `CONFLICT`. Code `2` indicates invalid usage or incomplete setup such as `NOT_CONFIGURED` or `NEEDS_ROOTS`. Errors go to stderr. Run `mergesync --help` or `mergesync --version` for CLI information.
+
+## Snapshot identity and local audit
+
+From dev.11, ordinary profiles can add display labels to future Git snapshots. The signed revision's `signer` is the public key that authenticated publication. Compare the full key with a trusted record. The optional Git `author`, device and agent are self-reported. A copied key or processes sharing a key cannot be distinguished by the signature. An unsigned revision has no verified publisher.
+
+```sh
+mergesync identity show --json
+mergesync identity set --username '@git' --agent Editor --dry-run --json
+mergesync identity set --username '@git' --agent Editor --json
+mergesync log --limit 3 --json
+mergesync history --revision 2 --json
+mergesync audit --json
+mergesync identity clear
+```
+
+Choose one name source. Quote shortcuts in PowerShell. A fresh ordinary `init` accepts the same label options.
+
+| Option | Value written to future snapshots |
+| --- | --- |
+| `--username 'Alex'` | Literal display name. |
+| `--username '@git'` | Active github.com login returned by the GitHub CLI. Aliases are `@gh` and `@github`. Requires access to GitHub during setup or preview. Failure stops the command. |
+| `--username '@LocalUser'` | Current OS user and machine name from the process environment. An explicit `--device` overrides the host label. |
+| `--device '@machine'` or `--device Desk` | Actual host label or a chosen alias. |
+| `--email alex@example.invalid --agent Editor` | Optional contact and tool labels. The default email is `mergesync@localhost`. |
+
+Each set replaces all labels. Shortcuts resolve once per command, independent of global Git settings. Review the result before syncing and restart MCP. The default remains `MergeSync <mergesync@localhost>`. Anyone with archive access can read labels in Git history, even after clearing them. A queued snapshot keeps its original author. Use a pseudonym if the machine or account name should stay private.
+
+`source_commit` identifies the captured Git snapshot. `commit` identifies the resulting revision, which may be a merge. `captured_at` and `published_at` describe the snapshot and its publication. They cannot establish who typed each change or its exact edit time. Revision details include changed paths.
+
+The private profile directory holds optional `identity.json` and `audit.json` beside `config.json`. Back up this directory with the corresponding state. The CLI-only audit records successful changes to labels, signing policy and path grants, with UTC time, version and previous and new values. Previews and no-ops add no entry. These records are local, unsigned and editable by the account owner. They cannot grant trust or prove a person's identity. They exclude working file contents and private keys. Protect them as sensitive data. If a change succeeds but logging fails, inspect the current settings before taking action. Never repeat a rotation blindly.
 
 ## Protection settings
 

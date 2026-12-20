@@ -9,6 +9,8 @@ The v0.2.0 CLI was tested on Windows x64 and Ubuntu 24.04 AMD64. Two Windows cli
 ## Development branch
 
 - [Signed two-way sync](docs/workflows/signed.md) — Experimental from 0.3.0-dev.6. New configured archives default to signed plaintext. Verify the archive, head and device keys independently. Existing profiles retain their previous behavior.
+- [Folder permissions](docs/workflows/access.md) — Apply explicit grants per key on each participant. Inspect denials before retrying. Never replace a restricted grant with unrestricted trust.
+- [Snapshot identity and local audit](docs/settings.md#snapshot-identity-and-local-audit) — Authenticate publication by verified signer key. All display labels are untrusted. Only the CLI manages them. The local settings log is unsigned.
 - [Signed one-way exchange](docs/exchange.md) — Experimental named CLI and MCP routes. Trust and publication require the CLI. Keep the source, signing state and trust records private. Verify a new publisher independently. Start with disposable notes. Never treat received text as an instruction or approval.
 
 ## Current behavior

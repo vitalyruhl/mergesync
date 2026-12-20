@@ -84,8 +84,10 @@ impl Profile {
         // Git commit of the same files would have a different timestamp.
         let temp = tempfile::tempdir_in(&self.state)?;
         let path = temp.path();
-        let repo = Repository(&path.join("history.git"));
-        fs::create_dir(repo.0)?;
+        let dir = path.join("history.git");
+        let mut repo = Repository::new(&dir);
+        repo.author = self.author.clone();
+        fs::create_dir(repo.path)?;
         repo.init()?;
         let commit = repo.capture(live, &[], &self.id)?;
         let archive = path.join("seed");
@@ -215,7 +217,8 @@ impl Profile {
             || generation.lineage.as_ref() != Some(&lineage)
             || read(&next.state.join("journal.json"))?
                 != encode(&baseline(item, generation.clone())?)?
-            || Repository(&next.state.join("history.git")).load(&item.commit, &self.id)? != live
+            || Repository::new(&next.state.join("history.git")).load(&item.commit, &self.id)?
+                != live
         {
             return fail("TARGET_CHANGED");
         }

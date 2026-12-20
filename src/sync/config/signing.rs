@@ -10,6 +10,7 @@ use crate::{
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+mod access;
 
 const BAD: Error = Error::Sync("INVALID_SIGNING_POLICY");
 const INVALID: Error = Error::Sync("INVALID_SIGNATURE");
@@ -19,8 +20,10 @@ const SIGNED: &str = "SIGNED_PLAINTEXT";
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     pub(crate) archive: String,
-    public_key: String,
+    pub(super) public_key: String,
     trusted: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    write_limits: std::collections::BTreeMap<String, Vec<String>>,
     pinned: usize,
     head: String,
     pub(crate) legacy: usize,
@@ -56,11 +59,31 @@ fn message(item: &Revision) -> Result<Vec<u8>> {
 }
 
 impl Policy {
+    pub(super) fn checkpoint(
+        archive: String,
+        pinned: usize,
+        head: String,
+        public_key: String,
+        legacy: usize,
+    ) -> Result<Self> {
+        let policy = Self {
+            archive,
+            trusted: BTreeSet::from([public_key.clone()]),
+            write_limits: Default::default(),
+            public_key,
+            pinned,
+            head,
+            legacy,
+        };
+        policy.validate()?;
+        Ok(policy)
+    }
     fn create(state: &Path, legacy: usize, head: String) -> Result<Self> {
         let public_key = new_device_key(state)?;
         Ok(Self {
             archive: digest(&encode(&("mergesync/archive/1", &public_key, &head))?),
             trusted: BTreeSet::from([public_key.clone()]),
+            write_limits: Default::default(),
             public_key,
             pinned: legacy,
             legacy,
@@ -80,6 +103,7 @@ impl Policy {
         for key in &self.trusted {
             public(key)?;
         }
+        self.validate_limits()?;
         Ok(())
     }
     pub(in crate::sync) fn verify(&self, history: &[Revision]) -> Result<()> {
@@ -171,9 +195,10 @@ impl Profile {
             id: &self.id,
         };
         store.init()?;
-        self.persist(true)
+        self.persist(true)?;
+        self.record_change("signing.create", Value::Null, json!(self.signing))
     }
-    fn verified_receipt(&self) -> Result<(usize, String)> {
+    pub(super) fn verified_receipt(&self) -> Result<(usize, String)> {
         let client = self.client(None)?;
         let (generation, history) = client.checked_timeline()?;
         if generation != super::super::Generation::default() {
@@ -187,13 +212,16 @@ impl Profile {
         .verify(&generation, &history)?;
         Ok((history.len(), receipt(&history)?))
     }
-    fn signing_report(&self, revision: usize, head: &str) -> Value {
+    pub(super) fn signing_report(&self, revision: usize, head: &str) -> Value {
         let mut data =
             json!({"project":self.id,"mode":self.mode(),"revision":revision,"head":head});
         if let Some(p) = &self.signing {
             data["archive"] = json!(p.archive);
             data["public_key"] = json!(p.public_key);
             data["trusted"] = json!(p.trusted);
+            if !p.write_limits.is_empty() {
+                data["write_limits"] = json!(p.write_limits);
+            }
             data["legacy"] = json!(p.legacy);
         }
         data
@@ -234,6 +262,7 @@ impl Profile {
         } else {
             self.signing = Some(Policy::create(&self.state, n, head.clone())?);
             self.persist(true)?;
+            self.record_change("signing.enable", Value::Null, json!(self.signing))?;
         }
         if unsigned.verified_receipt()? != (n, head.clone()) {
             return fail("SIGNING_CHECKPOINT_MISMATCH");
@@ -258,6 +287,7 @@ impl Profile {
         if self.require_uac {
             return fail("SIGNED_PROTECTED_SETUP_UNSUPPORTED");
         }
+        let before = json!(self.signing);
         match args {
             ["join", archive, n, head, key] | ["join", archive, n, head, key, _] => {
                 self.require_fresh()?;
@@ -274,6 +304,7 @@ impl Profile {
                     archive: archive.to_string(),
                     public_key: own.clone(),
                     trusted: BTreeSet::from([own, key.to_string()]),
+                    write_limits: Default::default(),
                     pinned,
                     head: head.to_string(),
                     legacy,
@@ -281,11 +312,11 @@ impl Profile {
             }
             ["trust", key] => {
                 public(key)?;
-                self.signing
-                    .as_mut()
-                    .ok_or(BAD)?
-                    .trusted
-                    .insert(key.to_string());
+                let p = self.signing.as_mut().ok_or(BAD)?;
+                if !p.write_limits.is_empty() {
+                    return fail("ACCESS_REVIEW_REQUIRED");
+                }
+                p.trusted.insert(key.to_string());
             }
             ["enable", expected] => return self.enable_signing(expected),
             ["revoke", _, expected] | ["rotate", expected] => {
@@ -306,10 +337,15 @@ impl Profile {
                 if args[0] == "rotate" {
                     let new = new_device_key(&self.state)?;
                     p.trusted.remove(&p.public_key);
+                    if let Some(paths) = p.write_limits.remove(&p.public_key) {
+                        p.write_limits.insert(new.clone(), paths);
+                    }
                     p.trusted.insert(new.clone());
                     p.public_key = new;
                 } else if args[1] == p.public_key || !p.trusted.remove(args[1]) {
                     return Err(BAD);
+                } else {
+                    p.write_limits.remove(args[1]);
                 }
                 p.pinned = n;
                 p.head = head;
@@ -319,6 +355,7 @@ impl Profile {
         let p = self.signing.as_ref().ok_or(BAD)?;
         p.validate()?;
         self.persist(true)?;
+        self.record_change(&format!("signing.{}", args[0]), before, json!(p))?;
         Ok(self.signing_report(p.pinned, &p.head))
     }
 }

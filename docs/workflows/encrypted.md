@@ -2,7 +2,9 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [Signed workflow](signed.md)
 
-**Planned for v0.4.0.** The current CLI stores [unsigned plaintext](insecure.md). This example describes the intended workflow. No encryption commands or key formats are available yet.
+**Planned for v0.4.0.** The v0.3 development line supports [signed](signed.md) and [unsigned plaintext](insecure.md). This example describes the intended workflow. No encryption commands or key formats are available yet.
+
+The plan allows an existing plaintext archive to migrate to encrypted storage. Disabling encryption requires an explicit dangerous-operation confirmation. A routine upgrade, missing key or failed read must never switch the archive to plaintext.
 
 ## Example with two recipients and a recovery key
 

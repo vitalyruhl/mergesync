@@ -23,6 +23,12 @@ The earlier two-client SMB and interactive Windows checks below used development
 | Encryption for ordinary two-way sync | Planned | Pending | Pending |
 | Signed Markdown exchange | Experimental | [Three-client lab passed](#team-workflow-verification) | Combined team workflow pending |
 
+## Local v0.3 candidate
+
+The local 0.3.0-dev.12 candidate passed 123 default and 139 all-feature tests on each of Windows x64 and Ubuntu 24.04 under WSL. Both systems also passed the two opt-in local storage tests and the CLI/MCP storage lifecycle including conflict recovery and a fresh restore. On Windows, dev.9 verified a new signed snapshot with optional Git labels and rejected a profile once write limits were enabled. The Windows cleanup regression covers temporary Git repositories after accepted and denied restricted changes.
+
+The combined team workflow remains **experimental**. The [separate provider account checklist](#team-workflow-verification) is still open. Local tests do not establish provider access controls or replace release CI.
+
 ## Signed upgrade verification
 
 In dev.7, a second client with its own legacy profile could still publish an unsigned change after the first client enabled signing. The failure occurred before the first signed revision. Testing only the upgraded profile missed this case.

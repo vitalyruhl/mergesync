@@ -175,6 +175,19 @@ fn offline_and_conflict_preserve_both_sides() {
 }
 
 #[test]
+fn missing_root_diagnostic_preserves_code_and_suggests_review() {
+    let lab = Lab::new();
+    lab.init();
+    fs::rename(lab.dir("alpha/notes"), lab.dir("alpha/moved")).unwrap();
+    let r = rpc(&lab, "alpha", false, &[("mergesync_diff", json!({}))]);
+    let payload: Value =
+        serde_json::from_str(r[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["error"], "UNSAFE_PATH");
+    assert!(payload["next"].as_str().unwrap().contains("missing"));
+    assert!(!lab.dir("alpha/notes").exists());
+}
+
+#[test]
 fn read_only_tools_bound_to_configured_selection() {
     let lab = Lab::new();
     lab.init();

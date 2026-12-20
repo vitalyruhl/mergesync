@@ -12,6 +12,8 @@ mod clean;
 mod deletion;
 #[path = "project_config/history.rs"]
 mod history;
+#[path = "project_config/identity.rs"]
+mod identity;
 #[path = "project_config/inspection.rs"]
 mod inspection;
 #[cfg(feature = "mcp")]
@@ -22,6 +24,8 @@ mod interaction;
 mod mcp;
 #[path = "project_config/migrate.rs"]
 mod migrate;
+#[path = "project_config/onboarding.rs"]
+mod onboarding;
 #[path = "project_config/reseed.rs"]
 mod reseed;
 #[path = "project_config/saves.rs"]

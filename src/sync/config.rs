@@ -1,8 +1,12 @@
 //! Host-local bindings. Never take a destination or write authority from
 //! files supplied by a checkout, the synchronization target or a Git remote.
+mod audit;
 mod clean;
+mod identity;
 mod inspection;
+pub use identity::Identity;
 mod migrate;
+mod onboarding;
 mod reseed;
 mod saves;
 mod signing;
@@ -54,6 +58,8 @@ pub struct Profile {
     pub require_uac: bool,
     #[serde(skip)]
     pub(super) policy_hash: Option<String>,
+    #[serde(skip)]
+    pub(super) author: Option<Identity>,
     #[serde(skip)]
     file: PathBuf,
 }
@@ -149,13 +155,18 @@ fn discover(explicit: Option<&Path>, initializing: bool) -> Result<(PathBuf, Pat
     fail("NOT_CONFIGURED")
 }
 
-fn make_dir(path: &Path) -> Result<()> {
+fn check_parent(path: &Path) -> Result<()> {
     for parent in path.ancestors() {
         if parent.try_exists()? {
             selection::project_directory(parent)?;
             break;
         }
     }
+    Ok(())
+}
+
+fn make_dir(path: &Path) -> Result<()> {
+    check_parent(path)?;
     fs::create_dir_all(path)?;
     selection::project_directory(path)?;
     Ok(())
@@ -171,7 +182,8 @@ impl Profile {
         target: Option<&Path>,
         mode: InitMode,
     ) -> Result<Self> {
-        let (project, file) = discover(project, true)?;
+        let (project, file) =
+            discover(project, true).map_err(|e| e.setup("discover", "profile"))?;
         if mode == InitMode::Force {
             let mut profile = Self::read_profile(project, file)?;
             profile.require_unsigned()?;
@@ -236,11 +248,57 @@ impl Profile {
             }
             return Ok(profile);
         }
-        if file.try_exists()? || approval::active(&project)? {
+        let mut profile = Self::new_profile(project, file, id, state, roots, rules, mode)?;
+        if mode == InitMode::Ordinary {
+            let missing = profile.plan_directories()?;
+            selection::create_roots(&profile.project, &missing)
+                .map_err(|e| e.setup("create", "selection"))?;
+        }
+        profile
+            .check_selection()
+            .map_err(|e| e.setup("scan", "selection"))?;
+        if let Some(path) = target {
+            profile
+                .set_remote("origin", path, false)
+                .map_err(|e| e.setup("verify", "archive"))?;
+        }
+        if profile.require_uac {
+            approval::protect(&profile, "init --require-uac")?;
+            profile.file = approval::path(&profile.project)?;
+            profile.policy_hash = Some(digest(&read(&profile.file)?));
+            make_dir(&profile.state)?;
+            return Ok(profile);
+        }
+        make_dir(profile.file.parent().ok_or(Error::UnsafePath)?)
+            .map_err(|e| e.setup("create", "profile"))?;
+        make_dir(&profile.state).map_err(|e| e.setup("create", "state"))?;
+        profile
+            .persist(false)
+            .map_err(|e| e.setup("save", "profile"))?;
+        Ok(profile)
+    }
+
+    fn new_profile(
+        project: PathBuf,
+        file: PathBuf,
+        id: Option<&str>,
+        state: Option<&Path>,
+        roots: &[&str],
+        rules: Option<&Path>,
+        mode: InitMode,
+    ) -> Result<Self> {
+        if file
+            .try_exists()
+            .map_err(|e| Error::from(e).setup("inspect", "profile"))?
+            || approval::active(&project)?
+        {
             return fail("ALREADY_CONFIGURED");
         }
         let parent = file.parent().ok_or(Error::UnsafePath)?;
         separate(&project, parent)?;
+        if marker(parent, "identity.json")? || marker(parent, "audit.json")? {
+            return fail("PROFILE_METADATA_EXISTS");
+        }
         let id = id
             .or_else(|| project.file_name()?.to_str())
             .ok_or(Error::Sync("INVALID_ID"))?
@@ -266,23 +324,10 @@ impl Profile {
             format: "short".into(),
             require_uac: mode == InitMode::Protected,
             policy_hash: None,
+            author: None,
         };
         profile.roots.sort();
         profile.roots.dedup();
-        profile.check_selection()?;
-        if let Some(path) = target {
-            profile.set_remote("origin", path, false)?;
-        }
-        if profile.require_uac {
-            approval::protect(&profile, "init --require-uac")?;
-            profile.file = approval::path(&profile.project)?;
-            profile.policy_hash = Some(digest(&read(&profile.file)?));
-            make_dir(&profile.state)?;
-            return Ok(profile);
-        }
-        make_dir(profile.file.parent().ok_or(Error::UnsafePath)?)?;
-        make_dir(&profile.state)?;
-        profile.persist(false)?;
         Ok(profile)
     }
 
@@ -350,6 +395,7 @@ impl Profile {
             policy.validate()?;
         }
         profile.file = file;
+        profile.author = profile.read_author()?;
         Ok(profile)
     }
 

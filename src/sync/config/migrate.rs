@@ -105,8 +105,8 @@ impl Profile {
         let client = self.client(None)?;
         let mut restored = None;
         for (generation, history) in &archive.generations {
-            let empty = tempfile::tempdir_in(&self.state)?;
-            let repo = Repository(empty.path());
+            let empty = crate::sync::repository::Scratch(tempfile::tempdir_in(&self.state)?);
+            let repo = Repository::new(empty.path());
             repo.init()?;
             store.download(generation, &repo, history, 0)?;
             restored = history

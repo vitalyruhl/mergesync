@@ -42,4 +42,4 @@ For the optional storage tests, set `MERGESYNC_TEST_DIRECTORY` to an absolute pa
 
 Use a fresh disposable target for destructive recovery scenarios. Never run these experiments on working project data or an existing backup. An on-machine race test does not establish two-host SMB support for a new build.
 
-The current implementation supports [unsigned plaintext](workflows/insecure.md). There are no build switches to enable the planned [signed](workflows/signed.md) or [encrypted](workflows/encrypted.md) workflows.
+This development line supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md) without a build switch. [Encryption](workflows/encrypted.md) is planned for a separate release.

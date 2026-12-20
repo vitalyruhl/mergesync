@@ -22,6 +22,8 @@ The reader accepts existing histories. Older clients reject the new timestamped 
 
 ## Development preview
 
+For the v0.3 candidate, pause all writers, back up each private profile and state together with the archive and use matching CLI and MCP builds. Verify the running MCP version after restart. Existing profiles keep their current protection mode. Follow the [coordinated signing upgrade](workflows/signed.md#existing-unsigned-archives) separately. New configured archives default to signed plaintext. [Restricted writers](workflows/access.md) require compatible clients on every device. Older clients reject restricted settings. Roll back only with matched copies after preserving newer work. Optional [display labels](settings.md#snapshot-identity-and-local-audit) leave old revisions intact.
+
 For the unreleased one-way workflow, follow the [signed exchange rehearsal](exchange.md). The published v0.2.0 downloads do not contain this command. Keep a test build in a separate directory and use an explicit executable path.
 
 ## Windows
@@ -104,6 +106,6 @@ Check the [test matrix](status.md) before relying on this experimental feature. 
 
 1. Compare the running versions on every computer. Keep builds aligned for shared tests.
 2. Keep executable files and local state separate from the shared exchange directory. Run as the ordinary user who has access to that exchange.
-3. Start with the [two-client walkthrough](workflows/insecure.md). Only unsigned plaintext is available. Signing and encryption require future builds.
+3. Use the [two-client walkthrough](workflows/insecure.md) for v0.2.0 or the [signed walkthrough](workflows/signed.md) for the v0.3 candidate. Both store plaintext.
 
 The PATH examples affect only the current shell and its children. Close the shell to undo them. Replacing an executable leaves [local configuration and state](settings.md) on disk. Keep those directories and the exchange intact during upgrades.

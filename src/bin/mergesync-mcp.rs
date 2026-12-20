@@ -212,7 +212,8 @@ fn result(data: Value, error: bool) -> Value {
 }
 
 fn failure(e: Error) -> Value {
-    let mut data = json!({"error":e.code(),"mode":"UNSIGNED_PLAINTEXT"});
+    let mut data = e.diagnostic();
+    data["mode"] = json!("UNSIGNED_PLAINTEXT");
     if let Error::Reinitialized { revision, .. } = &e {
         data["revision"] = json!(revision);
     }
@@ -409,7 +410,9 @@ impl Server {
                         if self.routes.is_some()
                             || self.profile.as_ref().is_some_and(|p| p.signing.is_some())
                         {
-                            result(json!({"error":e.code(),"mode":"SIGNED_PLAINTEXT"}), true)
+                            let mut data = e.diagnostic();
+                            data["mode"] = json!("SIGNED_PLAINTEXT");
+                            result(data, true)
                         } else {
                             failure(e)
                         }
