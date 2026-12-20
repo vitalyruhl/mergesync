@@ -9,7 +9,12 @@ const BAD: Error = Error::Sync("INVALID_HISTORY_QUERY");
 pub struct HistoryEntry {
     pub revision: usize,
     pub commit: String,
+    pub source_commit: String,
     pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<config::Identity>,
     pub captured_at: Instant,
     pub published_at: Option<Instant>,
 }
@@ -23,7 +28,13 @@ impl Revision {
         Ok(HistoryEntry {
             revision: self.revision,
             commit: self.commit.clone(),
+            source_commit: self.source.clone(),
             mode: self.mode.clone(),
+            signer: self.proof.as_ref().map(|proof| proof.signer.clone()),
+            author: legacy
+                .map(|repo| repo.attribution(&self.source))
+                .transpose()?
+                .flatten(),
             captured_at,
             published_at: self.published_at,
         })
@@ -126,27 +137,30 @@ impl Client<'_> {
         let (start, end) = q.bounds(Utc::now())?;
         let (generation, history) = self.checked_timeline()?;
         let store = Store {
+            signing: self.signing,
             path: self.target,
             id: self.id,
         };
-        // Legacy manifests lack timestamps. Import their verified prefix into
-        // a private repository without touching the active journal or Git refs.
+        // Use the local verified Git objects when current. Materialize
+        // unseen history in isolation, preserving the active journal and refs.
         let scratch;
-        let repo;
-        let legacy = if let Some(last) = history.iter().rposition(|r| r.schema == 1) {
-            scratch = config::history_scratch(self)?;
-            repo = Repository(scratch.path());
-            repo.init()?;
-            store.download(&generation, &repo, &history[..=last], 0)?;
-            store.verify(&generation, &history[last + 1..])?;
-            Some(&repo)
-        } else {
+        let local = self.state.join("history.git");
+        let repo = if self
+            .local_journal()?
+            .is_some_and(|j| j.applied == history.len())
+        {
             store.verify(&generation, &history)?;
-            None
+            Repository::new(&local)
+        } else {
+            scratch = config::history_scratch(self)?;
+            let repo = Repository::new(scratch.path());
+            repo.init()?;
+            store.download(&generation, &repo, &history, 0)?;
+            repo
         };
         let mut results = Vec::new();
         for r in history.iter().rev() {
-            let entry = r.entry(legacy)?;
+            let entry = r.entry(Some(&repo))?;
             let t = match q.time_field {
                 TimeField::CapturedAt => Some(entry.captured_at),
                 TimeField::PublishedAt => entry.published_at,

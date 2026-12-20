@@ -1,6 +1,9 @@
 //! Inspect committed bytes without enrolling another client or applying to this one.
 use super::*;
-use crate::sync::{Changes, Files, HistoryEntry, Revision, files, repository::Repository};
+use crate::sync::{
+    Changes, Files, HistoryEntry, Revision, files,
+    repository::{Repository, Scratch},
+};
 
 #[derive(Serialize)]
 pub struct RevisionDetail {
@@ -11,7 +14,7 @@ pub struct RevisionDetail {
     pub changes: Changes,
 }
 
-pub(in crate::sync) fn history_scratch(client: &Client) -> Result<tempfile::TempDir> {
+pub(in crate::sync) fn history_scratch(client: &Client) -> Result<Scratch> {
     let temp = selection::project_directory(&env::temp_dir())?;
     let parent = temp.canonicalize()?;
     for dir in [client.project, client.state, client.target] {
@@ -19,7 +22,7 @@ pub(in crate::sync) fn history_scratch(client: &Client) -> Result<tempfile::Temp
             return Err(Error::UnsafePath);
         }
     }
-    private_dir(&temp)
+    private_dir(&temp).map(Scratch)
 }
 
 #[derive(Serialize)]
@@ -118,7 +121,14 @@ impl Profile {
     fn validated_files(&self, repo: &Repository, item: &Revision) -> Result<Files> {
         let client = self.client(None)?;
         let data = repo.load(&item.commit, &self.id)?;
-        files::validate_snapshot(repo.0, client.project, &client.roots, client.rules, &data)?;
+        files::validate_snapshot(
+            repo.path,
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+            &data,
+        )?;
         Ok(data)
     }
 
@@ -162,10 +172,11 @@ impl Profile {
         let history = history
             .get(..n.max(base.unwrap_or(0)))
             .ok_or(Error::Sync("UNKNOWN_REVISION"))?;
-        let scratch = private_dir(&temp)?;
-        let repo = Repository(scratch.path());
+        let scratch = Scratch(private_dir(&temp)?);
+        let repo = Repository::new(scratch.path());
         repo.init()?;
         let store = Store {
+            signing: client.signing,
             path: client.target,
             id: &self.id,
         };

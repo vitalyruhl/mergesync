@@ -138,9 +138,25 @@ pub(super) fn create(dir: &Path, user: &str) -> Result<()> {
 pub(super) fn restrict(path: &Path, user: &str) -> Result<()> {
     let rights = if path.is_dir() { "GRGX" } else { "GR" };
     let acl = format!("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;{rights};;;{user})");
+    apply_acl(path, &acl, OWNER_SECURITY_INFORMATION)
+}
+
+// Only for a newly allocated, empty exchange state directory. New keys and
+// checkpoints inherit this DACL. Do not change the owner or require elevation.
+pub(super) fn private_exchange_state(dir: &Path) -> Result<()> {
+    selection::directory(dir)?;
+    if std::fs::read_dir(dir)?.next().is_some() {
+        return Err(DENIED);
+    }
+    let user = caller(std::process::id())?;
+    let acl = format!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{user})");
+    apply_acl(dir, &acl, 0)
+}
+
+fn apply_acl(path: &Path, acl: &str, owner_flags: u32) -> Result<()> {
     let mut sd = null_mut();
-    // The SID is supplied by the token API. Set the owner and protected
-    // discretionary ACL on each replacement before publishing it.
+    // SIDs come from the token API. Both wide strings live through the calls.
+    // Free the descriptor returned by Windows regardless of the result.
     unsafe {
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
             wide(acl.as_ref()).as_ptr(),
@@ -153,9 +169,7 @@ pub(super) fn restrict(path: &Path, user: &str) -> Result<()> {
         }
         let ok = SetFileSecurityW(
             wide(path.as_os_str()).as_ptr(),
-            OWNER_SECURITY_INFORMATION
-                | DACL_SECURITY_INFORMATION
-                | PROTECTED_DACL_SECURITY_INFORMATION,
+            owner_flags | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             sd,
         );
         LocalFree(sd);

@@ -47,7 +47,12 @@ impl Profile {
         if journal.applied == 0 || journal.base.is_none() {
             return fail("ESTABLISHED_CLIENT_REQUIRED");
         }
-        let live = files::snapshot(client.project, &client.roots, client.rules)?;
+        let live = files::snapshot(
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+        )?;
         if live.is_empty()
             || client
                 .roots
@@ -79,13 +84,16 @@ impl Profile {
         // Git commit of the same files would have a different timestamp.
         let temp = tempfile::tempdir_in(&self.state)?;
         let path = temp.path();
-        let repo = Repository(&path.join("history.git"));
-        fs::create_dir(repo.0)?;
+        let dir = path.join("history.git");
+        let mut repo = Repository::new(&dir);
+        repo.author = self.author.clone();
+        fs::create_dir(repo.path)?;
         repo.init()?;
         let commit = repo.capture(live, &[], &self.id)?;
         let archive = path.join("seed");
         fs::create_dir(&archive)?;
         let store = Store {
+            signing: None,
             path: &archive,
             id: &self.id,
         };
@@ -95,6 +103,7 @@ impl Profile {
         };
         store.initialize(generation.lineage.clone())?;
         let mut item = Revision {
+            proof: None,
             schema: 2,
             captured_at: None,
             published_at: None,
@@ -108,7 +117,7 @@ impl Profile {
             bundle_sha256: String::new(),
             events: vec![],
         };
-        if !store.publish(&generation, &repo, &mut item)? {
+        if !store.publish(&generation, &repo, &mut item, &[])? {
             return Err(INVALID);
         }
         baseline(&item, generation)?.record(&path.join("journal.json"))?;
@@ -119,6 +128,7 @@ impl Profile {
     }
 
     pub fn reseed_remote(&self, name: &str, path: &Path, expect: Option<&str>) -> Result<Value> {
+        self.require_unsigned()?;
         let _lock = self.cutover_lock()?;
         let dst = target_path(path, &self.id)?;
         let active = self.client(Some(name))?.target == dst;
@@ -192,6 +202,7 @@ impl Profile {
         let seed = next.state.join("seed");
         let scope = review["report"]["scope"].as_str().ok_or(INVALID)?;
         let archive = Store {
+            signing: None,
             path: &seed,
             id: &self.id,
         }
@@ -206,7 +217,8 @@ impl Profile {
             || generation.lineage.as_ref() != Some(&lineage)
             || read(&next.state.join("journal.json"))?
                 != encode(&baseline(item, generation.clone())?)?
-            || Repository(&next.state.join("history.git")).load(&item.commit, &self.id)? != live
+            || Repository::new(&next.state.join("history.git")).load(&item.commit, &self.id)?
+                != live
         {
             return fail("TARGET_CHANGED");
         }
@@ -230,6 +242,7 @@ impl Profile {
             copy_objects(&seed, &dst, &archive.objects)?;
         }
         let copied = Store {
+            signing: None,
             path: &dst,
             id: &self.id,
         }

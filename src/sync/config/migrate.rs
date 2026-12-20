@@ -98,14 +98,15 @@ impl Profile {
         expected: &Files,
     ) -> Result<()> {
         let store = Store {
+            signing: None,
             path: dir,
             id: &self.id,
         };
         let client = self.client(None)?;
         let mut restored = None;
         for (generation, history) in &archive.generations {
-            let empty = tempfile::tempdir_in(&self.state)?;
-            let repo = Repository(empty.path());
+            let empty = crate::sync::repository::Scratch(tempfile::tempdir_in(&self.state)?);
+            let repo = Repository::new(empty.path());
             repo.init()?;
             store.download(generation, &repo, history, 0)?;
             restored = history
@@ -122,6 +123,7 @@ impl Profile {
             &self.project,
             &client.roots,
             client.rules,
+            client.nested_ignore,
             &restored,
         )
     }
@@ -131,6 +133,7 @@ impl Profile {
         let journal = self.clean_journal()?;
         let source = self.client(Some(name))?.target;
         let archive = Store {
+            signing: None,
             path: source,
             id: &self.id,
         }
@@ -152,6 +155,7 @@ impl Profile {
     }
 
     pub fn migrate_remote(&self, name: &str, path: &Path, expect: Option<&str>) -> Result<Value> {
+        self.require_unsigned()?;
         let _lock = self.cutover_lock()?;
         let dst = target_path(path, &self.id)?;
         let active = self.client(Some(name))?.target == dst;
@@ -211,6 +215,7 @@ impl Profile {
             copy_objects(original.client(None)?.target, &dst, &archive.objects)?;
         }
         let copied = Store {
+            signing: None,
             path: &dst,
             id: &self.id,
         }
@@ -219,7 +224,12 @@ impl Profile {
             return fail("TARGET_CHANGED");
         }
         let client = self.client(None)?;
-        let live = files::snapshot(client.project, &client.roots, client.rules)?;
+        let live = files::snapshot(
+            client.project,
+            &client.roots,
+            client.rules,
+            client.nested_ignore,
+        )?;
         self.verify_restore(&dst, &copied, &live)?;
         verify_destination(&dst, &archive.objects, true)?;
         if Self::load()? != *self || original.migration(name, &dst)?.0 != record {

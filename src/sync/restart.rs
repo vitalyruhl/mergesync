@@ -49,7 +49,14 @@ impl Client<'_> {
                     Some(commit) => repo.load(commit, self.id)?,
                     None => Files::new(),
                 };
-                files::validate(self.state, self.project, &self.roots, self.rules, &remote)?;
+                files::validate(
+                    self.state,
+                    self.project,
+                    &self.roots,
+                    self.rules,
+                    self.nested_ignore,
+                    &remote,
+                )?;
                 let desired = match decision {
                     Decision::Pull => remote.clone(),
                     Decision::Push => live.clone(),
@@ -57,8 +64,17 @@ impl Client<'_> {
                     // paths and reject competing bytes at the same path.
                     Decision::Sync => files::merge(self.state, &Files::new(), live, &remote)?,
                 };
-                files::validate(self.state, self.project, &self.roots, self.rules, &desired)?;
-                if files::snapshot(self.project, &self.roots, self.rules)? != *live {
+                files::validate(
+                    self.state,
+                    self.project,
+                    &self.roots,
+                    self.rules,
+                    self.nested_ignore,
+                    &desired,
+                )?;
+                if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?
+                    != *live
+                {
                     return fail("SOURCE_CHANGED");
                 }
                 // Keep the old pending queue and the pre-apply bytes local.
@@ -86,6 +102,7 @@ impl Client<'_> {
                         self.id,
                     )?;
                     let mut item = Revision {
+                        proof: None,
                         schema: 2,
                         captured_at: None,
                         published_at: None,
@@ -99,7 +116,7 @@ impl Client<'_> {
                         bundle_sha256: String::new(),
                         events: Vec::new(),
                     };
-                    if !store.publish(&generation, repo, &mut item)? {
+                    if !store.publish(&generation, repo, &mut item, &current)? {
                         return fail("TARGET_CHANGED");
                     }
                     history.push(item);

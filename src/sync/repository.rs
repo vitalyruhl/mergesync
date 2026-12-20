@@ -4,7 +4,44 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-pub(super) struct Repository<'a>(pub &'a Path);
+use super::config::Identity;
+
+// Git creates read-only pack files on Windows. The standard TempDir drop
+// otherwise leaves private snapshot data behind, including on early errors.
+pub(super) struct Scratch(pub tempfile::TempDir);
+
+impl Scratch {
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        use crate::selection::{clear_scratch_readonly, project_directory};
+        let pack = self.path().join("objects/pack");
+        if project_directory(&pack).is_err() {
+            return;
+        }
+        if let Ok(files) = std::fs::read_dir(pack) {
+            for entry in files.flatten() {
+                let path = entry.path();
+                if matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("idx" | "pack" | "rev")
+                ) {
+                    let _ = clear_scratch_readonly(&path);
+                }
+            }
+        }
+    }
+}
+
+pub(super) struct Repository<'a> {
+    pub path: &'a Path,
+    pub author: Option<Identity>,
+}
 
 fn oid(bytes: &[u8]) -> Result<String> {
     let value = std::str::from_utf8(bytes).map_err(|_| INVALID)?.trim();
@@ -18,7 +55,10 @@ pub(super) fn valid_oid(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-impl Repository<'_> {
+impl<'a> Repository<'a> {
+    pub fn new(path: &'a Path) -> Self {
+        Self { path, author: None }
+    }
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
         for (name, _) in std::env::vars_os() {
@@ -30,9 +70,9 @@ impl Repository<'_> {
                 cmd.env_remove(name);
             }
         }
-        cmd.current_dir(self.0)
+        cmd.current_dir(self.path)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", self.0.join("no-user-config"))
+            .env("GIT_CONFIG_GLOBAL", self.path.join("no-user-config"))
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .args([
                 "--git-dir=.",
@@ -49,6 +89,12 @@ impl Repository<'_> {
                 "-c",
                 "commit.gpgSign=false",
             ]);
+        if let Some(author) = &self.author {
+            cmd.env("GIT_AUTHOR_NAME", &author.name)
+                .env("GIT_AUTHOR_EMAIL", &author.email)
+                .env("GIT_COMMITTER_NAME", &author.name)
+                .env("GIT_COMMITTER_EMAIL", &author.email);
+        }
         cmd
     }
 
@@ -99,6 +145,15 @@ impl Repository<'_> {
         let entry = format!("100644 blob {blob}\tsnapshot\n");
         let tree = oid(&self.git(&["mktree"], entry.as_bytes())?)?;
         let mut args = vec!["commit-tree", &tree, "-m", "MergeSync snapshot"];
+        let trailer;
+        if let Some(author) = &self.author {
+            author.validate()?;
+            trailer = format!(
+                "MergeSync-Labels-v1: {}",
+                serde_json::to_string(&(&author.device, &author.agent)).map_err(|_| INVALID)?
+            );
+            args.extend(["-m", &trailer]);
+        }
         for parent in parents {
             if !valid_oid(parent) {
                 return Err(INVALID);
@@ -108,6 +163,40 @@ impl Repository<'_> {
         let commit = oid(&self.git(&args, &[])?)?;
         self.pin(&commit)?;
         Ok(commit)
+    }
+
+    // Names are display metadata supplied by the author. Old commits have
+    // no label trailer and retain the original anonymous representation.
+    pub fn attribution(&self, source: &str) -> Result<Option<Identity>> {
+        if !valid_oid(source) {
+            return Err(INVALID);
+        }
+        let raw = self.git(&["show", "-s", "--format=%an%x00%ae%x00%B", source], &[])?;
+        let Ok(line) = std::str::from_utf8(&raw) else {
+            return Ok(None);
+        };
+        let mut fields = line.splitn(3, '\0');
+        let (Some(name), Some(email), Some(body)) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Ok(None);
+        };
+        let Some(raw) = body
+            .trim_end()
+            .strip_prefix("MergeSync snapshot\n\nMergeSync-Labels-v1: ")
+        else {
+            return Ok(None);
+        };
+        let Ok((device, agent)) = serde_json::from_str::<(Option<String>, Option<String>)>(raw)
+        else {
+            return Ok(None);
+        };
+        let author = Identity {
+            name: name.into(),
+            email: email.into(),
+            device,
+            agent,
+        };
+        Ok(author.validate().ok().map(|_| author))
     }
 
     // The source is the offline snapshot, even when publication produced a merge commit.
@@ -183,7 +272,7 @@ impl Repository<'_> {
         previous: Option<&str>,
         source: &str,
     ) -> Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(self.0)?;
+        let mut file = tempfile::NamedTempFile::new_in(self.path)?;
         file.write_all(bytes)?;
         let path = file.path().to_str().ok_or(INVALID)?;
         self.git(&["bundle", "verify", path], &[])?;

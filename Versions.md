@@ -4,6 +4,62 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)
+
+New configured archives default to signed plaintext. Existing unsigned archives retain their mode. Follow the [upgrade guide](docs/installation.md#upgrade-to-v030) before enabling signing or restricting writers. Signing authenticates publication by a trusted key. It leaves snapshots readable. Team exchange remains experimental pending verification with separate provider accounts.
+
+### 0.3.0-dev.13
+
+A missing or inaccessible publisher key now carries a `signing_key` diagnostic with recovery guidance. The underlying error code is preserved. The client never generates a replacement key on retry.
+
+### 0.3.0-dev.12
+
+Windows clients now clear read-only flags on single-link Git pack files in disposable repositories before cleanup. Tests cover both accepted and rejected updates from a restricted peer.
+
+### 0.3.0-dev.11
+
+The [snapshot identity](docs/settings.md#snapshot-identity-and-local-audit) settings add optional display labels to future Git commits. CLI and MCP history distinguish these labels from the verified publisher key and show the source and result commits. The archive format is unchanged. The local CLI audit records label, trust and access changes. Team workflows remain experimental.
+
+### 0.3.0-dev.10
+
+Signed profiles can limit a device to reading the archive or exchanging changes under specific directories and exact file names. Clients review a local policy change against the verified head, check changes before capture and validate incoming revisions before applying them. See [folder permissions](docs/workflows/access.md).
+
+### 0.3.0-dev.9
+
+Fresh ordinary initialization can preview and create missing selected directories. CLI and MCP errors include recovery guidance. Signed clients can export public enrollment metadata and preview a verified restore before accepting an invitation. Existing client homes, trust and archive formats remain unchanged.
+
+### 0.3.0-dev.8
+
+Converting an existing archive to signed mode now replaces its marker before reporting success. This prevents a second legacy client from publishing before the first signed change. Earlier snapshots remain unsigned. See [transition and recovery](docs/workflows/signed.md#existing-unsigned-archives). Exchange operations now explicitly release their file lock when they finish.
+
+### 0.3.0-dev.7
+
+Corrected CLI help and MCP descriptions for signed and unsigned profiles. Signed history now includes the public key in `signer`. No archive format change from dev.6.
+
+### 0.3.0-dev.6
+
+Added experimental [signed two-way synchronization](docs/workflows/signed.md). New configured archives use Ed25519 signatures by default. Existing profiles keep their current behavior. A coordinated transition can preserve a verified unsigned prefix. Each device manages its own signing key and approved peers. Storage remains plaintext.
+
+### 0.3.0-dev.5
+
+Starting the CLI without arguments displays the version and first steps and exits successfully. Invalid commands still fail. Added read-only [route status](docs/exchange.md#multiple-sources-and-targets) to CLI and MCP.
+
+### 0.3.0-dev.4
+
+Added [named routes](docs/exchange.md#multiple-sources-and-targets) for multiple signed sources and destinations. Read-only MCP verification and optional local receipt use fixed operator configuration. The CLI retains trust and publication. Ordinary profiles stay separate.
+
+### 0.3.0-dev.3
+
+Added an experimental [signed exchange](docs/exchange.md) for a single publisher and independently pinned readers. Explicit Markdown selection, review before signing, verified revision history and fresh local copies keep the original workspace separate. Transfer files contain plaintext. Existing synchronization profiles and MCP tools retain their original behavior.
+
+### 0.3.0-dev.2
+
+Added an [opt-in Windows publisher for WSL](docs/settings.md#publishing-from-wsl-to-an-existing-smb-archive) for existing SMB archives. A client with a pending change can retry without resetting its local history. The helper requires an exact target, a trusted Windows CLI hash and matching versions. Improved MCP discovery compatibility, legacy form cancellation and timeout handling.
+
+### 0.3.0-dev.1
+
+Opt-in [nested policy recovery](docs/settings.md#nested-policies-and-upgrades-in-030-dev1), local configuration diagnostics and [read-only clean reports](docs/settings.md#reviewing-selected-notes). The optional [MCP preview](docs/mcp.md#development-preview-of-configuration-decisions) adds advisory forms and a structured fallback. Existing selections stay unchanged until explicitly upgraded. New selection histories and schema 2 local profiles require compatible clients. Storage is still unsigned plaintext.
+
 ## [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0)
 
 This release adds optional MCP tools, timestamped history, one-way local saves, archive migration and recovery, and cleanup of interrupted uploads. Windows x64 and Ubuntu 24.04 AMD64 packages support CLI-only use. Follow the [upgrade guide](docs/installation.md#upgrade-to-v020) before the first sync. Storage remains unsigned plaintext.

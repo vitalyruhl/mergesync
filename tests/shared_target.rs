@@ -20,12 +20,14 @@ fn race(parent: &Path) {
     }
     sync::init(target.path(), "race").unwrap();
     let left = Client {
+        signing: None,
         id: "race",
         project: &a,
         state: &state_a,
         target: target.path(),
         roots: vec!["notes"],
         rules: None,
+        nested_ignore: false,
     };
     let right = Client {
         project: &b,

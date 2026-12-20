@@ -68,7 +68,41 @@ fn json(dir: &Path, roots: &[&str]) -> Value {
 }
 
 #[test]
+fn welcome_is_successful_and_does_not_initialize_a_workspace() {
+    let lab = tempfile::tempdir().unwrap();
+    let bins = [
+        env!("CARGO_BIN_EXE_mergesync"),
+        #[cfg(feature = "short-alias")]
+        env!("CARGO_BIN_EXE_ms"),
+    ];
+    for bin in bins {
+        let out = Command::new(bin)
+            .current_dir(lab.path())
+            .env("MERGESYNC_HOME", lab.path().join("unused"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        assert!(out.stderr.is_empty());
+        let welcome = String::from_utf8(out.stdout).unwrap();
+        for expected in [
+            env!("CARGO_PKG_VERSION"),
+            "mergesync init",
+            "mergesync status",
+            "mergesync --help",
+        ] {
+            assert!(welcome.contains(expected));
+        }
+        assert_eq!(fs::read_dir(lab.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
 fn cli_contract() {
+    assert!(
+        String::from_utf8(cli(&["--help"]).stdout)
+            .unwrap()
+            .contains("signed by default")
+    );
     assert!(
         String::from_utf8(cli(&["--help"]).stdout)
             .unwrap()
@@ -79,7 +113,8 @@ fn cli_contract() {
         format!("mergesync {}\n", env!("CARGO_PKG_VERSION")).as_bytes()
     );
     for args in [
-        &[][..],
+        &["unknown"][..],
+        &["push", "--unknown"],
         &["status", "--short"],
         &["push"],
         &["status", "--json", "--short", "--project", "."],

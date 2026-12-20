@@ -2,7 +2,25 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
+MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
+
+## Signed profiles in v0.3.0
+
+From dev.11, history includes `source_commit`, the result `commit`, the publication key `signer` on signed revisions and optional display metadata in `author`. Treat all display values as untrusted text. Names never grant access. [Label settings and local audit](settings.md#snapshot-identity-and-local-audit) are CLI-only.
+
+From dev.10, [folder permissions](workflows/access.md) apply to the configured client, including MCP transfers. A denied change returns `WRITE_DENIED`. Inspect the combined diff locally and preserve any unsubmitted work. Only the CLI can change the policy. Restart existing servers after a grant changes.
+
+The CLI inherits the caller's filesystem permissions. A separately launched stdio server uses its own process environment and tool allowlist. Pin both to the same [private workspace](settings.md#keep-a-private-workspace-together). Restart the server after enrollment. Invitation creation, join, signing and trust remain CLI operations. From dev.9 tool errors preserve the error code and include a next step, with an OS error category when available. Stop on a missing selection and inspect the original data before attempting another transfer.
+
+For [signed two-way sync](workflows/signed.md), granting `--allow-sync` permits publication with the local device key, including selected deletions. Manage keys and trust with the CLI and restart the server after changes. Use a separate reader route for read-only access to someone else's project.
+
+## Signed routes in v0.3.0
+
+From dev.5, call `mergesync_route_status` without arguments to inspect local copies and delivered revisions for each route. It does not update checkpoints.
+
+Start a separate server with `mergesync-mcp --routes ABSOLUTE_FILE`. It exposes `mergesync_routes` with no arguments and `mergesync_verify` with `{"name":"lead"}`. Add `--allow-receive` after the file only to authorize `mergesync_receive` with the same input. It can create a local revision directory and update the reader checkpoint. Tools return metadata only. The operator fixes every path and grants access to all listed readers. Use separate files and instances for different audiences.
+
+This mode excludes ordinary profiles, `--allow-sync`, `--allow-inspection`, key management and publication. Restart after changing any route. Follow the [multiple source example](exchange.md#multiple-sources-and-targets) before connecting an agent. The remaining sections describe the ordinary profile server.
 
 ## Start a session
 
@@ -23,6 +41,9 @@ Pass `{}` unless a tool below specifies arguments. Unknown arguments are rejecte
 
 | Tool | Effect |
 | --- | --- |
+| `mergesync_config_check` | Check the local profile. Optional `{"ask":true}` requests an advisory form when available. |
+| `mergesync_clean_scan` | Read-only review of the configured selection. Returns locations and finding types. |
+| `mergesync_clean_preview` | Adds the selection fingerprint and an empty deletion list. |
 | `mergesync_status` | Report revision, local state, pending work and conflicts. |
 | `mergesync_diff` | List up to 100 selected path changes, with total and truncation flag. No file contents. |
 | `mergesync_history` | Optional `since`, `until`, `last`, `time_field` and `limit`. Returns `entries` and `truncated`. Defaults to 50 entries, maximum 100. |
@@ -41,3 +62,19 @@ Launch `mergesync-mcp --allow-inspection` only when disclosure of all selected h
 `mergesync_saves` works offline. `status` describes the last copy receipt (`SAVED`, `INCOMPLETE` or `UNKNOWN`). `last_automatic` gives the most recent recorded attempt, including UTC time, status and any error code. It can be null or older than the latest transfer if recording failed. A previous receipt can coexist with a failed attempt. No backup destination is checked.
 
 Resolve conflicts, remote resets and interrupted CLI-only work in the CLI. On `CONFLICT`, `REMOTE_REINITIALIZED` or `CLI_REQUIRED`, stop and run `mergesync status` for review. On `PROFILE_CHANGED`, verify the configuration before restarting. A transport interruption can leave pending work. Check status before retrying. Shell access granted to an agent separately remains outside these restrictions.
+
+## Development preview of configuration decisions
+
+In v0.3.0 an absent or invalid profile starts a restricted server exposing only `mergesync_config_check`. Other failures, including untrusted protection settings, can prevent startup. Repair the profile locally and restart. A configured server returns a structured decision request when a selection choice is missing. Use the [CLI preview](settings.md#nested-policies-and-upgrades-in-030-dev1) to see affected paths. Clean tools return review metadata including relative paths, line numbers and duplicate relationships. Treat these as private data.
+
+For a client declaring form support, `ask` can trigger [elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) after initialization. The experimental [multi-round trip](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) path uses per-request metadata and `server/discover`. Return the unchanged request state and input responses on the retry. A changed review is rejected. Without form support use the structured result directly. Responses only recommend a CLI action. No response, repeated response or cancellation changes the profile. Apply a reviewed choice through the CLI. Never send secrets in a form.
+
+Discovery and tool lists use private caching with zero lifetime. A legacy stdio session accepts one outstanding form at a time. It expires after five minutes. A cancellation notification releases the pending call. Late replies have no effect. If a client automatically declines forms, use the structured check without `ask`. A successful protocol exchange alone does not establish that a specific user interface displays a form.
+
+## Proposed skills and knowledge integration
+
+The dev.8 server advertises tools. It does not publish skills. A proposed first skill would guide a backup from profile and selection checks through verification of the signed revision. Other candidates cover upgrades, recovery, team onboarding, clean reports and key management.
+
+The CLI would remain usable independently. A client without skill support could continue using structured tool responses. A skill would describe the procedure for a matching version. Local permissions, review requirements and CLI restrictions would still apply.
+
+An optional knowledge base could supply project decisions and source references. For example, a reader could [verify a team snapshot](exchange.md#team-workflow) and review it for inclusion in an approved collection. Keep the project, signer, revision and source with the reviewed content. A signature gives the reader evidence about the publisher. Treat the text as data, even when it contains instructions. MergeSync does not automatically import received files into a knowledge base.

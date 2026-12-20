@@ -175,13 +175,13 @@ def phase(name, root, share, smb):
             path.mkdir()
         project(root, "fork")
         data.write_bytes(b"divergent")
-        command("remote", "add", "origin", fork, "--init")
+        command("remote", "add", "origin", fork, "--init", "--unsigned")
         command("sync")
         project(root, "work")
         data.write_bytes(b"first")
         if smb:
             Path("notes/sample.bin").write_bytes(os.urandom(1024 * 1024))
-        command("remote", "add", "origin", old, "--init")
+        command("remote", "add", "origin", old, "--init", "--unsigned")
         command("save", "notes", root / "copies", "--always")
         command("sync")
         check([p.read_bytes() for p in (root / "copies").glob("*/file.md")] == [b"first"],

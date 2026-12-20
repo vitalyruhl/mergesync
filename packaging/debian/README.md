@@ -12,7 +12,7 @@ bash packaging/debian/build.sh "$PWD" "$out" --with-mcp
 bash packaging/debian/test-repository.sh "$out/repo" "$out"/*.deb
 ```
 
-The second script signs a flat repository with a disposable one-day key, verifies both signatures and removes the private key on exit. Use it only for isolated tests. Compare the printed SHA-256 values with your local copies before use. The signatures cover the archive metadata. Project snapshots remain unsigned plaintext.
+The second script signs a flat repository with a disposable one-day key, verifies both signatures and removes the private key on exit. Use it only for isolated tests. Compare the printed SHA-256 values with your local copies before use. The signatures cover the APT archive metadata. Project snapshots use [separate signing keys](../../docs/workflows/signed.md). The smoke test uses Python 3 to exchange public keys directly between two disposable local clients.
 
 On a disposable Ubuntu system, stage the verified repository in a fresh root-owned directory readable by `_apt`. For example, with the directory at `/srv/mergesync-test`, use a separate test source list containing this line.
 

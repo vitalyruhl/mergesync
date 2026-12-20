@@ -1,4 +1,4 @@
-//! Unsigned, unencrypted synchronization over a trusted file target.
+//! Synchronization over file targets with a host-local signing policy.
 pub mod approval;
 pub mod config;
 mod files;
@@ -9,6 +9,11 @@ mod repository;
 mod restart;
 mod store;
 mod upload;
+#[cfg(any(windows, target_os = "linux"))]
+mod wsl;
+#[cfg(windows)]
+#[doc(hidden)]
+pub use wsl::receive as receive_wsl_publication;
 
 use crate::{Error, selection};
 use repository::Repository;
@@ -54,10 +59,12 @@ pub enum Decision {
 }
 
 pub struct Client<'a> {
+    pub signing: Option<&'a config::Policy>,
     pub id: &'a str,
     pub project: &'a Path,
     pub roots: Vec<&'a str>,
     pub rules: Option<&'a Path>,
+    pub nested_ignore: bool,
     pub state: &'a Path,
     pub target: &'a Path,
 }
@@ -192,6 +199,7 @@ fn validate_id(id: &str) -> Result<()> {
 /// missing mount point or silently reinitialize a disconnected target.
 pub fn init(path: &Path, id: &str) -> Result<()> {
     Store {
+        signing: None,
         path: &target_path(path, id)?,
         id,
     }
@@ -236,9 +244,9 @@ impl Client<'_> {
 
     /// Compare local paths and bytes to the last applied snapshot, even offline.
     pub fn diff(&self) -> Result<Changes> {
-        let live = files::snapshot(self.project, &self.roots, self.rules)?;
+        let live = files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?;
         let old = match self.local_journal()?.and_then(|j| j.base) {
-            Some(id) => Repository(&self.state.join("history.git")).load(&id, self.id)?,
+            Some(id) => Repository::new(&self.state.join("history.git")).load(&id, self.id)?,
             None => Files::new(),
         };
         Ok(Changes::between(old, &live))
@@ -247,6 +255,7 @@ impl Client<'_> {
     fn checked_timeline(&self) -> Result<(Generation, Vec<Revision>)> {
         let journal = self.local_journal()?;
         let store = Store {
+            signing: self.signing,
             path: self.target,
             id: self.id,
         };
@@ -274,11 +283,22 @@ impl Client<'_> {
     }
 
     fn scope(&self) -> Result<String> {
+        self.scope_for(read(&self.project.join(".syncignore"))?)
+    }
+
+    fn scope_for(&self, policy: Vec<u8>) -> Result<String> {
         let mut roots = self.roots.clone();
         roots.sort_unstable();
         roots.dedup();
-        let policy = read(&self.project.join(".syncignore"))?;
         let rules = self.rules.map(selection::local_rules).transpose()?;
+        if self.nested_ignore {
+            return Ok(digest(&encode(&(
+                "nested-ignore-v1",
+                roots,
+                policy,
+                rules,
+            ))?));
+        }
         Ok(digest(&encode(&(roots, policy, rules))?))
     }
 
@@ -308,12 +328,16 @@ impl Client<'_> {
         separate(&state, &target)?;
         separate(&project, &target)?;
         let store = Store {
+            signing: self.signing,
             path: &target,
             id: self.id,
         };
         let path = state.join("journal.json");
+        if self.signing.is_some() && matches!(action, Action::Restart | Action::Adopt(..)) {
+            return fail("SIGNED_OPERATION_UNSUPPORTED");
+        }
         let repo_dir = state.join("history.git");
-        let repo = Repository(&repo_dir);
+        let mut repo = Repository::new(&repo_dir);
         let status = matches!(action, Action::Status);
         let protected = config::Profile::protected_client(self)?;
         if let Some(profile) = &protected {
@@ -336,7 +360,11 @@ impl Client<'_> {
             let lock_path = state.join("client.lock");
             if !path.try_exists()? {
                 for entry in fs::read_dir(&state)? {
-                    if entry?.path() != lock_path {
+                    let entry = entry?;
+                    if self.signing.is_some() && entry.file_name() == "signing" {
+                        continue;
+                    }
+                    if entry.path() != lock_path {
                         return fail("STATE_NOT_EMPTY");
                     }
                 }
@@ -345,9 +373,17 @@ impl Client<'_> {
             config::check_cutover(&state)?;
             if configured {
                 let active = config::Profile::load()?;
-                if active.state != state || active.client(None)?.target != target {
+                if active.state != state
+                    || active.signing.as_ref() != self.signing
+                    || active.client(None)?.target != target
+                    || active.includes_nested() != self.nested_ignore
+                    || active.rules.as_deref() != self.rules
+                    || active.id != self.id
+                    || active.roots != self.roots
+                {
                     return fail("PROFILE_CHANGED");
                 }
+                repo.author = active.author.clone();
                 if matches!(action, Action::Sync | Action::Pull | Action::Push { .. }) {
                     save_profile = Some(active);
                 }
@@ -356,7 +392,7 @@ impl Client<'_> {
         } else {
             None
         };
-        let live = files::snapshot(&project, &self.roots, self.rules)?;
+        let live = files::snapshot(&project, &self.roots, self.rules, self.nested_ignore)?;
         let scope = self.scope()?;
         let mut journal: Journal = if let Some(j) = self.local_journal()? {
             if mcp
@@ -421,8 +457,18 @@ impl Client<'_> {
         }
         // A connected peer must choose before any local capture or product push.
         // Leave the normal offline queue available when storage is unreachable.
-        if !status && let Ok((generation, history)) = store.timeline(&journal.scope) {
-            generation.require(&journal.generation, &history)?;
+        if !status {
+            match store.timeline(&journal.scope) {
+                Ok((generation, history)) => {
+                    generation.require(&journal.generation, &history)?;
+                    if self.signing.is_some() {
+                        journal.check(&history)?;
+                    }
+                }
+                Err(Error::Io(_)) => (),
+                Err(e) if self.signing.is_some() => return Err(e),
+                Err(_) => (),
+            }
         }
         let changed = match journal.base.as_deref() {
             Some(base) => repo.load(base, self.id)? != live,
@@ -439,7 +485,11 @@ impl Client<'_> {
         let mut report = Report {
             schema_version: 1,
             version: env!("CARGO_PKG_VERSION"),
-            mode: MODE,
+            mode: if self.signing.is_some() {
+                "SIGNED_PLAINTEXT"
+            } else {
+                MODE
+            },
             remote: "OFFLINE",
             revision: None,
             applied: journal.applied,
@@ -509,6 +559,9 @@ impl Client<'_> {
         let mut partial = false;
         let publishing = restore.is_none() && !matches!(action, Action::Pull);
         if publishing {
+            if let Some(policy) = self.signing {
+                policy.check_local_access(&repo, self.id, journal.base.as_deref(), &live)?;
+            }
             let last = journal.last();
             let capture = match last {
                 Some(commit) => repo.load(commit, self.id)? != live,
@@ -602,6 +655,21 @@ impl Client<'_> {
         path: &Path,
     ) -> Result<()> {
         let apply = journal.applying.as_ref().ok_or(INVALID)?;
+        if self.signing.is_some() {
+            let (generation, history) = self.checked_timeline()?;
+            let prefix = history.get(..apply.revision).ok_or(INVALID)?;
+            if receipt(prefix)? != apply.receipt
+                || prefix.last().map(|r| &r.commit) != Some(&apply.commit)
+            {
+                return fail("DIVERGED_HISTORY");
+            }
+            Store {
+                path: self.target,
+                id: self.id,
+                signing: self.signing,
+            }
+            .verify(&generation, prefix)?;
+        }
         let before = match apply.before.as_deref().or_else(|| journal.last()) {
             Some(id) => repo.load(id, self.id)?,
             None => Files::new(),
@@ -612,9 +680,16 @@ impl Client<'_> {
                 return fail("SOURCE_CHANGED");
             }
         }
-        files::validate(self.state, self.project, &self.roots, self.rules, &after)?;
+        files::validate(
+            self.state,
+            self.project,
+            &self.roots,
+            self.rules,
+            self.nested_ignore,
+            &after,
+        )?;
         files::apply(self.project, live, &after)?;
-        if files::snapshot(self.project, &self.roots, self.rules)? != after {
+        if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)? != after {
             return fail("APPLY_INCOMPLETE");
         }
         journal.finish(
@@ -683,6 +758,7 @@ impl Client<'_> {
                             self.project,
                             &self.roots,
                             self.rules,
+                            self.nested_ignore,
                             &merged,
                         )?;
                         let commit = if tip.as_deref() == base {
@@ -695,6 +771,7 @@ impl Client<'_> {
                             )?
                         };
                         let mut item = Revision {
+                            proof: None,
                             schema: 2,
                             captured_at: None,
                             published_at: None,
@@ -708,7 +785,7 @@ impl Client<'_> {
                             bundle_sha256: String::new(),
                             events: pending.events.clone(),
                         };
-                        if !store.publish(&journal.generation, repo, &mut item)? {
+                        if !store.publish(&journal.generation, repo, &mut item, &history)? {
                             retry = true;
                             break;
                         }
@@ -723,17 +800,23 @@ impl Client<'_> {
                 continue;
             }
             if restore.is_none()
-                && store
-                    .history(&journal.scope, &journal.generation)?
-                    .last()
-                    .map(|item| &item.commit)
-                    != tip.as_ref()
+                && receipt(&store.history(&journal.scope, &journal.generation)?)?
+                    != receipt(&history)?
             {
                 continue;
             }
             if remote != *live {
-                files::validate(self.state, self.project, &self.roots, self.rules, &remote)?;
-                if files::snapshot(self.project, &self.roots, self.rules)? != *live {
+                files::validate(
+                    self.state,
+                    self.project,
+                    &self.roots,
+                    self.rules,
+                    self.nested_ignore,
+                    &remote,
+                )?;
+                if files::snapshot(self.project, &self.roots, self.rules, self.nested_ignore)?
+                    != *live
+                {
                     return fail("SOURCE_CHANGED");
                 }
                 journal.applying = Some(Apply {
