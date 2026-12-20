@@ -1,6 +1,6 @@
 # Installation
 
-[Overview](../README.md) · [Build from source](build.md) · [First synchronization](workflows/insecure.md)
+[Overview](../README.md) · [Build from source](build.md) · [First synchronization](workflows/signed.md)
 
 The CLI is portable. Use a local copy of a trusted build for your operating system and architecture. If you have the source tree, follow the [build guide](build.md) first. Git must be available on PATH at runtime. Rust and Cargo are needed only on the build machine.
 
@@ -20,22 +20,22 @@ Pause all writers and stop running MCP servers. Keep independent copies of the s
 
 The reader accepts existing histories. Older clients reject the new timestamped manifests. For rollback, preserve any newer work separately and restore a matching backup of the archive and clients together. Never point an older client at a partially upgraded archive.
 
-## Development preview
+## Upgrade to v0.3.0
 
-For the v0.3 candidate, pause all writers, back up each private profile and state together with the archive and use matching CLI and MCP builds. Verify the running MCP version after restart. Existing profiles keep their current protection mode. Follow the [coordinated signing upgrade](workflows/signed.md#existing-unsigned-archives) separately. New configured archives default to signed plaintext. [Restricted writers](workflows/access.md) require compatible clients on every device. Older clients reject restricted settings. Roll back only with matched copies after preserving newer work. Optional [display labels](settings.md#snapshot-identity-and-local-audit) leave old revisions intact.
+Pause all writers, back up each private profile and state together with the archive and use matching CLI and MCP builds. Verify the CLI and the restarted MCP server both report `0.3.0`. Existing profiles keep their current protection mode. Follow the [coordinated signing upgrade](workflows/signed.md#existing-unsigned-archives) separately. New configured archives default to signed plaintext. [Restricted writers](workflows/access.md) require compatible clients on every device. Older clients reject restricted settings. Roll back only with matched copies after preserving newer work. Optional [display labels](settings.md#snapshot-identity-and-local-audit) leave old revisions intact.
 
-For the unreleased one-way workflow, follow the [signed exchange rehearsal](exchange.md). The published v0.2.0 downloads do not contain this command. Keep a test build in a separate directory and use an explicit executable path.
+For the experimental one-way workflow, follow the [signed exchange rehearsal](exchange.md). The published v0.2.0 downloads do not contain this command. Keep previous binaries in a separate directory for recovery.
 
 ## Windows
 
-Download the Windows x64 ZIP and `SHA256SUMS.txt` from the [v0.2.0 release](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). In the download directory, run `Get-FileHash -Algorithm SHA256 .\mergesync-0.2.0-windows-x86_64.zip` and compare the entire hash with the entry in `SHA256SUMS.txt`. Stop if the values differ. Extract the ZIP to a fresh directory, open PowerShell there and run `.\mergesync.exe --version`. Expect `mergesync 0.2.0`. The optional helper stays inactive until an administrator installs it. The ZIP does not register an alias. The `optional` subdirectory contains `mergesync-mcp.exe` and `ms.exe`. Both can stay unused. To enable the [MCP server](mcp.md), configure its absolute path for the intended project.
+Download the Windows x64 ZIP and `SHA256SUMS.txt` from the [v0.3.0 release](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0). In the download directory, run `Get-FileHash -Algorithm SHA256 .\mergesync-0.3.0-windows-x86_64.zip` and compare the entire hash with the entry in `SHA256SUMS.txt`. Stop if the values differ. Extract the ZIP to a fresh directory, open PowerShell there and run `.\mergesync.exe --version`. Expect `mergesync 0.3.0`. The optional helper stays inactive until an administrator installs it. The ZIP does not register an alias. The `optional` subdirectory contains `mergesync-mcp.exe` and `ms.exe`. Both can stay unused. To enable the [MCP server](mcp.md), configure its absolute path for the intended project.
 
 For a local source build, run the following from the repository root in PowerShell.
 
 ```powershell
 git --version
 Get-FileHash -Algorithm SHA256 -LiteralPath .\target\release\mergesync.exe
-$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.2.0'
+$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.3.0'
 New-Item -ItemType Directory -Path $bin -ErrorAction Stop
 [IO.File]::Copy((Resolve-Path .\target\release\mergesync.exe).Path, (Join-Path $bin 'mergesync.exe'), $false)
 $env:Path = "$bin;$env:Path"
@@ -50,20 +50,20 @@ For a portable copy, substitute its local directory for `.\target\release`. Chec
 
 ### Local Debian package
 
-Tested on Ubuntu 24.04.5 AMD64. Download the [Debian package](https://github.com/vitalyruhl/mergesync/releases/download/v0.2.0/mergesync_0.2.0-1_amd64.deb) and its [SHA-256 checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.2.0/mergesync_0.2.0-1_amd64.deb.sha256) or [build the package](../packaging/debian/README.md). Run these commands from the directory containing both files. Stop if checksum verification fails. Run the APT command as an administrator, omitting `sudo` if already root.
+Tested on Ubuntu 24.04.5 AMD64. Download the [Debian package](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb) and its [SHA-256 checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb.sha256) or [build the package](../packaging/debian/README.md). Run these commands from the directory containing both files. Stop if checksum verification fails. Run the APT command as an administrator, omitting `sudo` if already root.
 
 ```sh
-sha256sum --check mergesync_0.2.0-1_amd64.deb.sha256
-sudo apt install ./mergesync_0.2.0-1_amd64.deb
+sha256sum --check mergesync_0.3.0-1_amd64.deb.sha256
+sudo apt install ./mergesync_0.3.0-1_amd64.deb
 ```
 
-As your normal user, run `command -v mergesync` and `mergesync --version`. Expect `/usr/bin/mergesync` and `mergesync 0.2.0`. The package depends on Git and installs no `ms` alias. The approval helper ships inactive. The local package does not configure an APT repository for updates.
+As your normal user, run `command -v mergesync` and `mergesync --version`. Expect `/usr/bin/mergesync` and `mergesync 0.3.0`. The package depends on Git and installs no `ms` alias. The approval helper ships inactive. The local package does not configure an APT repository for updates.
 
-To use [MCP](mcp.md), also download the [matching server](https://github.com/vitalyruhl/mergesync/releases/download/v0.2.0/mergesync-mcp_0.2.0-1_amd64.deb) and its [checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.2.0/mergesync-mcp_0.2.0-1_amd64.deb.sha256). Verify both checksums before installing the pair.
+To use [MCP](mcp.md), also download the [matching server](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync-mcp_0.3.0-1_amd64.deb) and its [checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync-mcp_0.3.0-1_amd64.deb.sha256). Verify both checksums before installing the pair.
 
 ```sh
-sha256sum --check mergesync-mcp_0.2.0-1_amd64.deb.sha256
-sudo apt install ./mergesync_0.2.0-1_amd64.deb ./mergesync-mcp_0.2.0-1_amd64.deb
+sha256sum --check mergesync-mcp_0.3.0-1_amd64.deb.sha256
+sudo apt install ./mergesync_0.3.0-1_amd64.deb ./mergesync-mcp_0.3.0-1_amd64.deb
 mergesync-mcp --version
 ```
 
@@ -76,7 +76,7 @@ Build a native Linux executable. From the repository root, use a shell with Git 
 ```sh
 git --version
 sha256sum ./target/release/mergesync
-bin="$HOME/.local/mergesync-0.2.0"
+bin="$HOME/.local/mergesync-0.3.0"
 mkdir -p "$HOME/.local"
 mkdir "$bin" && cp -n ./target/release/mergesync "$bin/"
 export PATH="$bin:$PATH"
@@ -106,6 +106,6 @@ Check the [test matrix](status.md) before relying on this experimental feature. 
 
 1. Compare the running versions on every computer. Keep builds aligned for shared tests.
 2. Keep executable files and local state separate from the shared exchange directory. Run as the ordinary user who has access to that exchange.
-3. Use the [two-client walkthrough](workflows/insecure.md) for v0.2.0 or the [signed walkthrough](workflows/signed.md) for the v0.3 candidate. Both store plaintext.
+3. Use the [two-client walkthrough](workflows/insecure.md) for explicit unsigned use or the [signed walkthrough](workflows/signed.md) for new configured archives. Both store plaintext.
 
 The PATH examples affect only the current shell and its children. Close the shell to undo them. Replacing an executable leaves [local configuration and state](settings.md) on disk. Keep those directories and the exchange intact during upgrades.

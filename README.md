@@ -7,19 +7,19 @@
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-**[Download v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0) · Windows x64 · Ubuntu 24.04 AMD64 · Unsigned plaintext**
+**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) · Windows x64 · Ubuntu 24.04 AMD64 · Signed and unsigned plaintext**
 
-[First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
+[First sync](docs/workflows/signed.md#start-a-new-archive) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
 
-**Upgrading from v0.1.0?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v020). Older clients cannot read new revision manifests.
+**Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v030). Existing unsigned archives stay unsigned until you explicitly enable signing.
 
 ## Testing the signed exchange
 
-The v0.3 candidate adds [folder permissions](docs/workflows/access.md) and [optional Git author labels](docs/settings.md#snapshot-identity-and-local-audit). Publisher trust follows the verified key. The combined team workflow remains experimental pending acceptance with separate provider accounts.
+Version 0.3.0 adds [folder permissions](docs/workflows/access.md) and [optional Git author labels](docs/settings.md#snapshot-identity-and-local-audit). Publisher trust follows the verified key. The combined team workflow remains experimental pending acceptance with separate provider accounts.
 
 See [how a team can receive project notes while keeping personal notes private](docs/exchange.md#team-workflow) and [what has been tested](docs/status.md#team-workflow-verification).
 
-This development branch includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. For two-way editing, try a separate [signed profile](docs/workflows/signed.md). Installing the CLI cannot change existing sharing permissions.
+This release includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. For two-way editing, try a separate [signed profile](docs/workflows/signed.md). Installing the CLI cannot change existing sharing permissions.
 
 ## Why MergeSync exists
 
@@ -72,9 +72,9 @@ sequenceDiagram
 | AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
 | Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
-| Protection | Unsigned plaintext in v0.2.0. Signatures are experimental on the development branch. Optional encryption is planned for v0.4.0. |
+| Protection | New configured archives default to signed plaintext. Unsigned mode remains available. Optional encryption is planned for v0.4.0. |
 
-**Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can forge history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
+**Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can corrupt storage or forge unsigned history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
 
 ## Getting started
 
@@ -83,14 +83,14 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 | Start here | What you will find |
 | --- | --- |
 | [Installation](docs/installation.md) | Check prerequisites, run the CLI and verify the version. |
-| [First sync](docs/workflows/insecure.md#first-exchange-between-two-clients) | Send notes to a second computer and bring an edit back. |
+| [First sync](docs/workflows/signed.md#start-a-new-archive) | Send notes to a second computer and bring an edit back. |
 | [Build and test](docs/build.md) | Build both CLI names from source and run the test suites. |
 | [Settings](docs/settings.md) | Choose directories, preview filters and locate the local profile. |
 | [Permissions](docs/permissions.md) | Check the CLI permission matrix, experimental OS approval and MCP restrictions. |
 
 ## Workflows
 
-Use the [unsigned plaintext workflow](docs/workflows/insecure.md) for v0.2.0. From dev.6, follow the [signed workflow](docs/workflows/signed.md) for new configured archives. [Encryption](docs/workflows/encrypted.md) remains planned.
+Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. [Encryption](docs/workflows/encrypted.md) remains planned.
 
 ## Contribution policy
 

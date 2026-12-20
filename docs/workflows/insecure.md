@@ -4,7 +4,7 @@
 
 **Use trusted storage and disposable data.** Storage readers can read every version and a writer can forge history. Keep a separate backup. Protect both the local state and the exchange. Pause other writers to the working files during each transfer.
 
-These examples target v0.2.0. From 0.3.0-dev.6, use `--init --unsigned` instead of `--init` below only when deliberately creating an unsigned archive. For [signed profiles](signed.md), follow the separate setup and recovery instructions. Switching and reseeding signed targets are unavailable.
+These examples target v0.3.0 and explicitly opt into unsigned storage. On v0.2.0 omit the `--unsigned` flag. For [signed profiles](signed.md), follow the separate setup and recovery instructions. Switching and reseeding signed targets are unavailable.
 
 ## First exchange between two clients
 
@@ -31,7 +31,7 @@ Run inside `a`. Only the first client initializes the empty target.
 ```sh
 mergesync init --id demo
 mergesync add notes
-mergesync remote add origin "EXCHANGE_PATH" --init
+mergesync remote add origin "EXCHANGE_PATH" --init --unsigned
 mergesync doctor
 mergesync push
 ```

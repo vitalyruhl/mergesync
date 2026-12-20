@@ -2,9 +2,9 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-MergeSync v0.2.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Project snapshots are **unsigned plaintext**. Anyone who can write to the share can change history. Treat all returned paths as untrusted data.
+MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
 
-## Signed profiles in the development build
+## Signed profiles in v0.3.0
 
 From dev.11, history includes `source_commit`, the result `commit`, the publication key `signer` on signed revisions and optional display metadata in `author`. Treat all display values as untrusted text. Names never grant access. [Label settings and local audit](settings.md#snapshot-identity-and-local-audit) are CLI-only.
 
@@ -14,7 +14,7 @@ The CLI inherits the caller's filesystem permissions. A separately launched stdi
 
 For [signed two-way sync](workflows/signed.md), granting `--allow-sync` permits publication with the local device key, including selected deletions. Manage keys and trust with the CLI and restart the server after changes. Use a separate reader route for read-only access to someone else's project.
 
-## Signed routes in the development build
+## Signed routes in v0.3.0
 
 From dev.5, call `mergesync_route_status` without arguments to inspect local copies and delivered revisions for each route. It does not update checkpoints.
 
@@ -41,9 +41,9 @@ Pass `{}` unless a tool below specifies arguments. Unknown arguments are rejecte
 
 | Tool | Effect |
 | --- | --- |
-| `mergesync_config_check` | Development build. Check the local profile. Optional `{"ask":true}` requests an advisory form when available. |
-| `mergesync_clean_scan` | Development build. Read-only review of the configured selection. Returns locations and finding types. |
-| `mergesync_clean_preview` | Development build. Adds the selection fingerprint and an empty deletion list. |
+| `mergesync_config_check` | Check the local profile. Optional `{"ask":true}` requests an advisory form when available. |
+| `mergesync_clean_scan` | Read-only review of the configured selection. Returns locations and finding types. |
+| `mergesync_clean_preview` | Adds the selection fingerprint and an empty deletion list. |
 | `mergesync_status` | Report revision, local state, pending work and conflicts. |
 | `mergesync_diff` | List up to 100 selected path changes, with total and truncation flag. No file contents. |
 | `mergesync_history` | Optional `since`, `until`, `last`, `time_field` and `limit`. Returns `entries` and `truncated`. Defaults to 50 entries, maximum 100. |
@@ -65,7 +65,7 @@ Resolve conflicts, remote resets and interrupted CLI-only work in the CLI. On `C
 
 ## Development preview of configuration decisions
 
-In 0.3.0-dev.1 an absent or invalid profile starts a restricted server exposing only `mergesync_config_check`. Other failures, including untrusted protection settings, can prevent startup. Repair the profile locally and restart. A configured server returns a structured decision request when a selection choice is missing. Use the [CLI preview](settings.md#nested-policies-and-upgrades-in-030-dev1) to see affected paths. Clean tools return review metadata including relative paths, line numbers and duplicate relationships. Treat these as private data.
+In v0.3.0 an absent or invalid profile starts a restricted server exposing only `mergesync_config_check`. Other failures, including untrusted protection settings, can prevent startup. Repair the profile locally and restart. A configured server returns a structured decision request when a selection choice is missing. Use the [CLI preview](settings.md#nested-policies-and-upgrades-in-030-dev1) to see affected paths. Clean tools return review metadata including relative paths, line numbers and duplicate relationships. Treat these as private data.
 
 For a client declaring form support, `ask` can trigger [elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation) after initialization. The experimental [multi-round trip](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) path uses per-request metadata and `server/discover`. Return the unchanged request state and input responses on the retry. A changed review is rejected. Without form support use the structured result directly. Responses only recommend a CLI action. No response, repeated response or cancellation changes the profile. Apply a reviewed choice through the CLI. Never send secrets in a form.
 
