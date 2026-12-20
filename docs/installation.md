@@ -26,9 +26,20 @@ Pause all writers, back up each private profile and state together with the arch
 
 For the experimental one-way workflow, follow the [signed exchange rehearsal](exchange.md). The published v0.2.0 downloads do not contain this command. Keep previous binaries in a separate directory for recovery.
 
+For a signed archive, include agents that share a folder across worktrees in the writer pause. A binary upgrade needs no new device key.
+
+1. Before switching, record the project, archive ID, trusted keys, revision and head with `mergesync signing status --json`. Review `mergesync diff --json` and preserve unpublished files separately.
+2. After switching, compare the same values and local changes before resuming writers. Stop on unexpected differences, conflicts, incoming work or pending transfers. Avoid running `sync` as a version check because it can publish local changes.
+
 ## Windows
 
 Download the Windows x64 ZIP and `SHA256SUMS.txt` from the [v0.3.0 release](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0). In the download directory, run `Get-FileHash -Algorithm SHA256 .\mergesync-0.3.0-windows-x86_64.zip` and compare the entire hash with the entry in `SHA256SUMS.txt`. Stop if the values differ. Extract the ZIP to a fresh directory, open PowerShell there and run `.\mergesync.exe --version`. Expect `mergesync 0.3.0`. The optional helper stays inactive until an administrator installs it. The ZIP does not register an alias. The `optional` subdirectory contains `mergesync-mcp.exe` and `ms.exe`. Both can stay unused. To enable the [MCP server](mcp.md), configure its absolute path for the intended project.
+
+**Offline installation.** Transfer the original ZIP and checksum file over an approved channel. Verify the ZIP digest on the destination against a trusted release value obtained independently of the transfer folder. Use a private local copy for installation. Keep profiles, archives and signing keys off the software transfer share.
+
+The v0.3.0 ZIP contains four executables. For a user installation, keep the licenses and select `mergesync.exe`, plus `optional\mergesync-mcp.exe` and `optional\ms.exe` if needed. The fourth executable, `mergesync-approval.exe`, belongs to the separate [protected profile setup](#optional-protected-profiles). Leave it unused for ordinary signed profiles.
+
+**After changing PATH.** An open terminal or agent can pass its old PATH to a new child process. Restart the parent application and the MCP session. Run `Get-Command mergesync -All` in the new shell and compare the resolved path with the intended installation. Check the [running server version](mcp.md#start-a-session) separately.
 
 For a local source build, run the following from the repository root in PowerShell.
 

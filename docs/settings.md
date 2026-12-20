@@ -72,7 +72,31 @@ mergesync status --project demo --root notes --json
 
 Both views cover `notes/.drafts/next.md` and `notes/README`. Add a new Markdown file in any subdirectory of `notes` and run the commands again. The file count and fingerprint change. Editing an existing file changes the fingerprint even when the count stays the same.
 
+### Notes outside a checkout
+
+If an editor stores notes outside the checkout, identify the directory it actually uses. An old directory inside the checkout can still contain files. For a layout such as `storage/example/memories/`, use `storage/example` as a separate project and select only `memories`. Give the profile its own ID and a separate archive. If several worktrees use this same directory, enroll it once and coordinate all writers. Keep other projects out of the selection.
+
+In `storage/example/.syncignore`, allow just the intended directory.
+
+```gitignore
+/*
+!/memories/
+```
+
+From the directory containing `storage`, inspect the files and preview the new profile.
+
+```sh
+mergesync status --project storage/example --root memories --json
+mergesync init --project storage/example --root memories --id example-notes --dry-run --json
+```
+
+Check exact spelling, including case. Compare every selected path with the intended inventory. Keep private exceptions in the local policy and review new files before publication. In a Git checkout, `git check-ignore -v -- .syncignore` shows which Git rule ignores an untracked policy. A repository's local `info/exclude` is shared by its linked worktrees.
+
 ## Local selection
+
+**Decide how to handle future files before creating an archive.** A directory rule such as `!/memories/` in the [example above](#notes-outside-a-checkout) includes matching new notes. A policy that excludes everything below that directory and allows only named files will skip new paths. Even an empty diff and `UP_TO_DATE` apply only to selected files. With a fixed list, compare the actual folder inventory against the selection when reviewing coverage.
+
+The exact bytes of the root `.syncignore` contribute to the selection identity. Adding another filename or changing line endings on an established history can produce `SCOPE_CHANGED`. Preserve the original policy, profile, state and archive. Review [selection compatibility](#nested-policies-and-upgrades-in-030-dev1) before starting a separate history with different rules.
 
 - Choose a local project explicitly. Repeat `--root` for each approved directory. Use exact spelling, project-relative paths and forward slashes. From dev.9, a fresh ordinary `init` creates missing selected directories after checking the requested paths. Existing profiles, scans, protected initialization and `add` require existing directories. Overlapping roots produce one entry per file.
 - The single UTF-8 `.syncignore` at the project root can narrow the approved scope. Product Git ignores have no effect. The policy size limit is 1 MiB. Without any effective rules or approved roots, the result contains no files.
@@ -189,6 +213,8 @@ Use at most one output flag. The default is `--short` unless configured otherwis
 | `selection` | `NEEDS_ROOTS`, `NEEDS_POLICY` or `READY` |
 | `files` | Array sorted by relative UTF-8 `path`, each with a lowercase `sha256` of the original bytes |
 | `fingerprint` | SHA-256 of the sorted entries, each encoded as UTF-8 path, a zero byte and the 64 ASCII hex characters of its digest |
+
+For example, a missing `.syncignore` can produce exit code `0`, `"selection":"NEEDS_POLICY"` and an empty file list. Check for `"selection":"READY"` before interpreting the list. An empty preview with a missing policy says nothing about whether the folder contains files. A successful `init --dry-run` still reports `"write_access":"untested"`.
 
 Exit code `0` means the command completed. Inspect status fields for availability and pending work. Code `1` indicates an operational error such as `IO_ERROR`, `INVALID_POLICY`, `UNSAFE_PATH`, `SENSITIVE_FILE` or `CONFLICT`. Code `2` indicates invalid usage or incomplete setup such as `NOT_CONFIGURED` or `NEEDS_ROOTS`. Errors go to stderr. Run `mergesync --help` or `mergesync --version` for CLI information.
 

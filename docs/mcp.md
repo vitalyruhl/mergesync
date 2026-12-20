@@ -29,6 +29,14 @@ This mode excludes ordinary profiles, `--allow-sync`, `--allow-inspection`, key 
 3. Configure your MCP client to launch the absolute path to `mergesync-mcp` (on Windows, `mergesync-mcp.exe`) in the project directory under the same user and profile environment as the CLI. Start without arguments for inspection. No network listener, registration or background service is installed.
 4. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
 
+### When CLI and MCP disagree
+
+Compare the executable paths, startup directories, operating system accounts and effective `MERGESYNC_HOME` values before making changes. A sandbox can redirect the default state directory or deny access to it. Installing a binary outside a project leaves the launcher's permissions in effect. A [profile preview](settings.md#keep-a-private-workspace-together) reports the source of the configuration home. If the expected profile is missing, verify the launch environment before initializing anything.
+
+For signed profiles, compare CLI signing status with the server's project status and the expected revision. For history lists, `mergesync history --json` returns an array. The `mergesync_history` result has `entries` and `truncated`. Check for truncation before comparing entries. A signed revision identifies its publisher through `signer`. The optional author label is for display.
+
+If status succeeds but `mergesync history --revision 1 --json` fails with `IO_ERROR`, check Git availability and the process's temporary directory. Detailed inspection builds a temporary Git repository to verify the revision. It needs a private writable location outside the project, profile, client state and archive. Check the environment of the process that failed. Preserve the existing profile and archive while diagnosing the error.
+
 ## Tools
 
 With `--allow-sync`, successful pull and sync calls also run [local save rules](workflows/insecure.md#recurring-local-saves) registered through the CLI. Review these destinations before allowing transfers. The server reports rule IDs, outcomes and error codes. It accepts no save commands or destination overrides. Inspect `saves` even on a successful transfer.
