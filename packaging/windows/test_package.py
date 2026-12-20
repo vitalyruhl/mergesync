@@ -18,7 +18,7 @@ class PackageTests(unittest.TestCase):
         self.build = build
         scratch = tempfile.TemporaryDirectory(prefix="mergesync-zip-test-")
         self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name)
+        self.root = Path(scratch.name).resolve(strict=True)
         self.binaries = self.root / "release"
         self.binaries.mkdir()
         for binary in ("mergesync.exe", "mergesync-approval.exe", "ms.exe", "mergesync-mcp.exe"):

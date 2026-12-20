@@ -185,7 +185,9 @@ def main():
     version = project_version()
     check_programs(args.binaries, version, flat=True)
     with tempfile.TemporaryDirectory(prefix="mergesync-notices-") as temp:
-        notices = Path(temp) / "licenses"
+        # TEMP can contain an 8.3 alias. Normalize only our own scratch root,
+        # leaving the link checks on every supplied package input intact.
+        notices = Path(temp).resolve(strict=True) / "licenses"
         subprocess.run(
             [sys.executable, "-IB", "packaging/notices.py", notices], check=True, cwd=ROOT,
             env={**os.environ, "CARGO_NET_OFFLINE": "true"},
