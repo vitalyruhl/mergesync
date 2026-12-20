@@ -4,6 +4,17 @@
 
 Experimental since 0.3.0-dev.6. Use disposable files and matching clients for the first rehearsal. A signed profile allows the local device to publish selected changes, including deletions. Use a [reader route](../exchange.md#team-workflow) for a person who should only receive project updates.
 
+## Verify the first local backup
+
+For a single device, use a dedicated empty local archive outside both the project and the private state directory. Keep a separate protected recovery copy of the working files, profile, signing key and archive. Signed snapshots remain readable by anyone with storage access.
+
+1. Review the [selection preview](../settings.md#preview-before-connecting-a-target). Pause all writers. Follow the setup commands for A below through `remote add`, stopping before the first transfer.
+2. Run `mergesync signing status --json`. For a new single-device archive expect `SIGNED_PLAINTEXT`, revision zero, zero legacy revisions and only the founding public key in `trusted`. Record the archive ID and public key independently. Secure the new client state before publishing.
+3. Check `mergesync diff --json` against the approved file inventory. If the selection is intentionally empty, wait for real content. Revision zero has no signed snapshot to recover. When the first file arrives, check that its path appears in the diff. A fixed list of allowed filenames can silently exclude it.
+4. For a reviewed, nonempty first backup, run `mergesync push --json` without Git options. Check `mergesync history --revision 1 --json` for the expected file count and founding `signer`. Confirm `mergesync status --json` reports `UP_TO_DATE`, matching applied and remote revisions, no pending work and no conflict. Verify the diff is empty before resuming writers.
+
+In a new single-device v0.3.0 archive with no previous capture or peers, you can review and adjust the initial selection at revision zero. Repeat the preview, diff and identity checks before publishing. Once a revision exists, changing the policy can block access with [`SCOPE_CHANGED`](../settings.md#local-selection).
+
 ## Start a new archive
 
 Create two private local project directories on different devices. For manual setup, give each root a `.syncignore` with identical bytes, for example `*.tmp` followed by LF. Put a synthetic Markdown note in A's `notes` folder. Leave B's selection empty. From dev.9, ordinary first-time `init` creates missing selected folders. On older builds create the empty folder first. Create an empty, dedicated archive accessible to both devices. Keep local state, keys and profiles in a [private workspace](../settings.md#keep-a-private-workspace-together).
