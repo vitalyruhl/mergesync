@@ -4,6 +4,14 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## Testing the 0.4.0 branch
+
+The [published 0.3.0 packages](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) use plaintext archives. To try the experimental 0.4.0 features, [build the branch](docs/build.md) and check the version of every participating client. Start with disposable profiles and an empty destination.
+
+- **Existing users** can keep their current archive format. Check [coverage](docs/coverage.md) before relying on a backup. A clean sync can still omit files outside the selection.
+- **New encrypted archives** can use independent keys for each device and a separate [offline recovery recipient](docs/workflows/encrypted.md#restore-from-a-saved-identity-file). Verify publisher identity separately. Keep the old archive and matching client state until a fresh reader has recovered the intended history.
+- **External storage** requires a trusted local [connector](docs/connectors.md) for each required role. The packages include no SFTP provider. Keep outbound backups separate from shared destinations.
+
 ## 0.4.0-dev.3 (unreleased)
 
 - Check the migrated history against its verified checkpoint and recheck the selected signing identity before completing a protection change.
@@ -104,7 +112,7 @@ Register and manage [recurring local saves](docs/workflows/insecure.md#recurring
 
 ### v0.1.11
 
-Automated [storage tests](tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
+Automated [storage tests](https://github.com/vitalyruhl/mergesync/blob/9cc6b396613cc51a1388e9f13d53761cd111522f/tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
 
 ### v0.1.10
 
@@ -120,7 +128,7 @@ The CLI can [switch a clean client to a verified copy](docs/workflows/insecure.m
 
 ### v0.1.5–v0.1.7
 
-The manual [APT archive workflow](packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
+The manual [APT archive workflow](https://github.com/vitalyruhl/mergesync/blob/9cc6b396613cc51a1388e9f13d53761cd111522f/packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
 
 ### v0.1.4
 

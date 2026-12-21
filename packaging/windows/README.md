@@ -24,6 +24,8 @@ Keep the same cache, toolchain and source tree for assembly. For an existing bui
 
 ## Assemble and compare
 
+For a branch build, keep the full prerelease version in the filename and in each executable. The package tests assemble an in-memory ZIP and check relative Markdown file links against its contents. Use a versioned source link for files that are only in the repository.
+
 Choose a new directory for each run. The scripts use the Python standard library. The common notice collector runs offline in a private temporary directory.
 
 ```powershell

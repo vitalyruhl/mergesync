@@ -2,9 +2,12 @@
 import hashlib
 import io
 from pathlib import Path
+import posixpath
+import re
 import sys
 import tempfile
 import unittest
+from urllib.parse import unquote, urlsplit
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,6 +49,23 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(package.read("licenses/example-1.0.0/LICENSE-MIT"), b"Example notice\n")
             self.assertNotIn("debug.pdb", package.namelist())
             self.assertIsNone(package.testzip())
+
+    def test_packaged_markdown_links_resolve_inside_zip(self):
+        # Check inline file links against the archive, independent of the checkout.
+        with zipfile.ZipFile(io.BytesIO(self.build.zip_bytes(self.files))) as package:
+            names = set(package.namelist())
+            for name in sorted(names):
+                if not name.endswith(".md"):
+                    continue
+                markdown = package.read(name).decode("utf-8")
+                for link in re.findall(r"\]\(([^\s)]+)", markdown):
+                    url = urlsplit(link)
+                    if url.scheme or url.netloc or not url.path:
+                        continue
+                    target = posixpath.join(posixpath.dirname(name), unquote(url.path))
+                    with self.subTest(page=name, link=link):
+                        self.assertTrue(posixpath.normpath(target) in names,
+                                        f"Missing ZIP entry for {link}")
 
     def test_incomplete_or_private_payload_is_refused(self):
         for missing in ("LICENSE", "optional/ms.exe", "docs/installation.md",

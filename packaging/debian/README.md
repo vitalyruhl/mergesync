@@ -4,6 +4,8 @@ The package installs `/usr/bin/mergesync` and an inactive copy of the matching a
 
 ## Optional server and local upgrade test
 
+On the 0.4.0 development branch, a Cargo version such as `0.4.0-dev.3` becomes `0.4.0~0dev.3-1` in Debian. The CLI and MCP binaries still report the Cargo version. Before testing an upgrade, save the old packages and a matched copy of the archive, profile, client state and working files. Test a pending edit on a disposable signed plaintext profile before trying a separate encrypted destination.
+
 For development sources with the [MCP feature](../../docs/mcp.md), use the commands below as a regular user. Install the build prerequisites below plus `apt-utils`, `gnupg` and `gpgv`. Use a fresh output directory each time. Omit `--with-mcp` to build the CLI package alone. The server package depends on the exact CLI package version.
 
 ```bash
@@ -78,20 +80,20 @@ bash packaging/debian/test-signing.sh "$work/archive"
 
 ## Build from a release tag
 
-Use an ordinary user on Ubuntu with Git, a recent native Rust toolchain, build-essential, dpkg-dev and Python 3.11 or newer. Check that `cargo`, `rustc` and `rustdoc` resolve to the intended toolchain. The first build used Ubuntu 24.04.5 AMD64 and Rust 1.91.1. The packaging scripts live in the development checkout and accept the release source tree as a separate input.
+Use an ordinary user on Ubuntu with Git, a recent native Rust toolchain, build-essential, dpkg-dev and Python 3.11 or newer. Check that `cargo`, `rustc` and `rustdoc` resolve to the intended toolchain. The example uses the released 0.3.0 source and the packaging script from that same tag. For unreleased code, follow the branch build instructions above.
 
 Run these commands from the MergeSync repository root in Bash. Choose a directory without spaces for the build. Use a fresh output directory for each build.
 
 ```bash
 set -euo pipefail
-tag=v0.1.0
+tag=v0.3.0
 src=$(mktemp -d)
 out=$(mktemp -d)
 git archive "$tag" | tar -xf - -C "$src"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$tag")
 export CARGO_BUILD_JOBS=2
 cargo test --locked --manifest-path "$src/Cargo.toml"
-bash packaging/debian/build.sh "$src" "$out"
+bash "$src/packaging/debian/build.sh" "$src" "$out"
 printf 'Package directory %s\n' "$out"
 ```
 
@@ -102,7 +104,7 @@ For an offline build, supply the dependencies matching the release lockfile with
 Verify the archive against a trusted checksum before installation. Check the package contents and the APT simulation before proceeding. Test in isolation from any previous installation.
 
 ```bash
-deb="$out/mergesync_0.1.0-1_amd64.deb"
+deb="$out/mergesync_${tag#v}-1_amd64.deb"
 dpkg-deb --info "$deb"
 dpkg-deb --contents "$deb"
 apt-get --simulate install "$deb"

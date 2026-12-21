@@ -2,11 +2,11 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-MergeSync v0.3.0 includes an optional stdio server. The CLI works independently. Use trusted storage only. Version 0.3.0 snapshots remain **plaintext**. New configured archives default to signed mode. Existing unsigned profiles retain their mode. Treat all returned paths as untrusted data.
+The optional stdio server works with a profile prepared by the CLI. The [v0.3.0 release](installation.md) supports `SIGNED_PLAINTEXT` and `UNSIGNED_PLAINTEXT`. **0.4.0-dev.3 is unreleased.** It also supports `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` for ordinary file profiles. Existing profiles keep their mode. New configured archives default to signed plaintext.
 
-From 0.4.0-dev.1 an ordinary profile prepared in the CLI can also report `SIGNED_ENCRYPTED` or `UNSIGNED_ENCRYPTED`. Use matching CLI and server versions. The existing sync and inspection permissions still apply. Local files, returned content and tool results are plaintext. Keep recipient setup, key handling and signing trust in the [CLI](workflows/encrypted.md). An unavailable key blocks decryption. Restart the server after changing the profile.
+Check the reported `mode` before transferring files. Use unsigned modes only on trusted storage. Treat all returned paths and content as untrusted data. Encryption protects stored archive objects. **Local files, inspection copies and tool results remain plaintext.** Keep [key and recipient setup](workflows/encrypted.md), signing trust, [protection changes](workflows/protection-changes.md) and recovery in the CLI. A missing key blocks decryption. There is no plaintext fallback.
 
-From 0.4.0-dev.2, [connector profiles](connectors.md) require explicit CLI runs. The MCP server never starts providers. Local coverage, Clean and diff remain available. A call requiring storage, including `mergesync_status`, returns `CONNECTOR_REQUIRED`. Restart after any profile change.
+For [connector profiles](connectors.md), MCP can run local coverage, Clean and diff checks. Calls requiring storage, including `mergesync_status`, return `CONNECTOR_REQUIRED` even with `--allow-sync`. Only the CLI can start providers. Use `mergesync connector status --json` for local settings and `mergesync connector run status --json` for an authorized storage check. Verify the archive checkpoint with `mergesync connector run signing-status --json`.
 
 ## Signed profiles in v0.3.0
 
@@ -28,10 +28,10 @@ This mode excludes ordinary profiles, `--allow-sync`, `--allow-inspection`, key 
 
 ## Start a session
 
-1. Configure the selection and remote in the CLI and check `mergesync status` in the intended project. Use a separate profile on each machine.
+1. Configure the selection and remote in the CLI. Check `mergesync status` for a file profile or use the connector checks above. Use a separate profile on each machine.
 2. Use the optional executable from the [Windows ZIP or matching Debian package](installation.md), or build with `cargo build --locked --release --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
 3. Configure your MCP client to launch the absolute path to `mergesync-mcp` (on Windows, `mergesync-mcp.exe`) in the project directory under the same user and profile environment as the CLI. Start without arguments for inspection. No network listener, registration or background service is installed.
-4. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
+4. On 0.4.0-dev.3, review `mergesync_coverage` alongside `mergesync_diff` for omissions and deletions. The Clean tools only report findings. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
 
 ### When CLI and MCP disagree
 
@@ -86,7 +86,7 @@ Discovery and tool lists use private caching with zero lifetime. A legacy stdio 
 
 ## Proposed skills and knowledge integration
 
-The dev.8 server advertises tools. It does not publish skills. A proposed first skill would guide a backup from profile and selection checks through verification of the signed revision. Other candidates cover upgrades, recovery, team onboarding, clean reports and key management.
+The server advertises tools. It does not publish skills. A proposed first skill would guide a backup from profile and selection checks through verification of the signed revision. Other candidates cover upgrades, recovery, team onboarding, clean reports and key management.
 
 The CLI would remain usable independently. A client without skill support could continue using structured tool responses. A skill would describe the procedure for a matching version. Local permissions, review requirements and CLI restrictions would still apply.
 

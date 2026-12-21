@@ -1,6 +1,6 @@
 # MergeSync for WinGet
 
-The [v0.1.0 submission](https://github.com/microsoft/winget-pkgs/pull/509600) uses the [published Windows x64 ZIP](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0). Check the catalog before offering a WinGet installation. Use the [portable installation guide](../../docs/installation.md#windows) while the package is under review.
+The [v0.3.0 submission](https://github.com/microsoft/winget-pkgs/pull/513107) uses the [released Windows x64 ZIP](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) and replaces the [closed 0.1.0 submission](https://github.com/microsoft/winget-pkgs/pull/509600). Check the catalog before offering a WinGet installation. If the required version is absent, use the [portable installation guide](../../docs/installation.md#windows). Build the unreleased 0.4.0 branch from source for testing.
 
 ## Check availability
 
@@ -20,7 +20,7 @@ If another installation already provides `mergesync`, resolve that conflict firs
 
 ## Verify a manifest before submission
 
-From the MergeSync checkout, validate the entire version directory together.
+Validate the entire version directory together. The checked-in 0.1.0 files below are a historical example. For a submission, point `$manifest` at the matching version directory from the WinGet contribution branch.
 
 ```powershell
 $manifest = 'packaging/winget/manifests/v/vitalyruhl/MergeSync/0.1.0'

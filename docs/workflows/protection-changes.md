@@ -2,7 +2,7 @@
 
 [Encrypted workflow](encrypted.md) · [Publisher trust](signed.md) · [Coverage](../coverage.md)
 
-**Experimental in 0.4.0-dev.3.** Rehearse on disposable copies. A change creates a **new archive and a new local profile**. The old project, its signing policy, local history and storage remain available. No user or device is switched automatically.
+**Experimental in the unreleased 0.4.0-dev.3 CLI.** Rehearse on disposable copies. Prepare a **new local profile** to create a **new archive**. The original project, signing policy, local history and storage remain available. No peer switches automatically. Use matching builds on every peer. Version 0.3.0 cannot read encrypted archives.
 
 ## Choose the new audience
 
@@ -18,7 +18,7 @@ A removed recipient can still decrypt previous copies. The old store must be ret
 
 ## Check the source
 
-1. Pause all writers and retain an independent recoverable copy. Use the original project to review `mergesync coverage --json`, `mergesync diff --json`, `mergesync status --json` and `mergesync signing status --json`. Check the expected archive, head, revision and trustees through an independent trusted channel. Stop on pending work, a conflict or an unexpected revision.
+1. Pause all writers, stop MCP servers and retain an independent recoverable copy. Use the original project to review `mergesync coverage --json`, `mergesync diff --json`, `mergesync status --json` and `mergesync signing status --json`. Independently verify the project, mode, head and revision. For signed archives, also verify the archive ID and trusted keys. Stop on pending work, a conflict or an unexpected revision.
 2. For an encrypted source, review `mergesync encryption recipients --json`. Each `id` is the SHA-256 digest of one public recipient. Verify changes with the intended readers.
 3. Prepare a separate empty destination directory, a new local project with empty selection roots and the same project ID, exact policy bytes, roots, optional local rules and nested selection behavior. Use the same private configuration home so that both projects can be located. Keep all projects, states and archives separate.
 
@@ -67,7 +67,7 @@ For encrypted output, use the exact `expect` token from that preview.
 mergesync encryption migrate "SOURCE_PROJECT" "DESTINATION" --expect TOKEN --json
 ```
 
-For explicitly authorized plaintext output, the additional flag is mandatory. This exposes **all revisions**, including prior content removed from current files. Check the destination, temporary storage, backups and audience first.
+For plaintext output, obtain explicit approval to disable encryption after reviewing `plaintext_exposure`. This exposes **all revisions**, including prior content removed from current files. Check the destination, temporary storage, backups and audience first. Without the additional flag the CLI returns `DANGEROUS_PLAINTEXT_REQUIRED`.
 
 ```sh
 mergesync encryption migrate "SOURCE_PROJECT" "DESTINATION" --expect TOKEN --dangerous-plaintext --json
@@ -75,7 +75,7 @@ mergesync encryption migrate "SOURCE_PROJECT" "DESTINATION" --expect TOKEN --dan
 
 MergeSync stages the successor privately, verifies the source again, copies the objects and publishes the archive marker last. It independently imports the destination and compares the files for each revision with the source history before activating the new profile. Each copied revision retains its commit and earlier statement. History shows the earliest `original_mode` and, where signed, `original_signer`. An originally unsigned revision remains identifiable as unsigned. Signatures attest to the signed bytes. Prior trust depends on the reviewed source checkpoint.
 
-Require `activated: true`, the expected `verified_revisions` and no pending cleanup. Review the new signing checkpoint. Restore only into the prepared empty selection.
+Require `activated: true`, the expected `verified_revisions` and `cleanup_pending: false`. Compare the new `head` and revision with the signing status below. Restore only into the prepared empty selection.
 
 ```sh
 mergesync signing status --json
@@ -84,7 +84,9 @@ mergesync restore
 mergesync status --json
 ```
 
-Verify independent recovery and compare the selected files before enrolling other clients or resuming publication. Rejoin using the new checkpoint and recipient policy. Keep writers on one archive. If a rehearsal fails, retain both sides and reconcile any new work before choosing which side to resume.
+Verify [independent recovery](encrypted.md#join-on-b-and-rehearse-recovery) for encrypted output. Compare paths and file digests with the original inventory before enrolling peers or resuming publication. Give each peer a fresh profile and verify the new checkpoint and, for encrypted output, the recipient policy. Restart MCP with the approved profile. Keep writers on one archive.
+
+To abandon a rehearsal, pause both sides and preserve any newer work separately. Recheck the predecessor against the original checkpoint, reconcile any later edits and resume only the chosen archive. For a [binary rollback](../installation.md#roll-back-the-rehearsal), use the matching pre-upgrade copies. Never disable encryption as a recovery shortcut.
 
 ## Interrupted publication
 

@@ -2,14 +2,14 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [Signed workflow](signed.md)
 
-**Experimental in 0.4.0-dev.3.** Use synthetic files, an empty dedicated directory on trusted storage and fresh ordinary profiles. Keep a separate backup. The released 0.3.0 programs cannot use this format. An upgrade leaves existing archives and the [signed exchange](../exchange.md) unchanged.
+**Experimental in the unreleased 0.4.0-dev.3 build.** Use matching builds on every device, synthetic files, an empty dedicated directory on trusted storage and fresh ordinary profiles. Keep a separate backup. The released 0.3.0 programs cannot read encrypted archives. A [binary upgrade](../installation.md#rehearse-an-upgrade-from-v030) leaves existing protection modes and the [signed exchange](../exchange.md) unchanged.
 
 | Setup before the first transfer | Default signing | Explicit `--unsigned` |
 | --- | --- | --- |
 | Standard setup | `SIGNED_PLAINTEXT` | `UNSIGNED_PLAINTEXT` |
 | Complete `encryption configure` first | `SIGNED_ENCRYPTED` | `UNSIGNED_ENCRYPTED` |
 
-Encryption controls who can read the stored contents. Anyone with the public recipients can prepare encrypted data. Use signatures and a trusted checkpoint to verify publishers and history.
+Encryption controls who can read the stored contents. Anyone with the public recipients can prepare encrypted data. Use signatures and a trusted checkpoint to verify publishers and history. Use unsigned modes only on trusted storage.
 
 ## Prepare two devices and a recovery recipient
 
@@ -32,17 +32,18 @@ Substitute the path of that file for `RECIPIENT_FILE`. The first configuration c
 mergesync encryption configure "RECIPIENT_FILE" --json
 mergesync remote add origin "ARCHIVE_PATH" --init
 mergesync signing status --json
+mergesync coverage --json
 mergesync diff --json
 ```
 
-Check for `SIGNED_ENCRYPTED` at revision zero and review the selection before publishing. To test unsigned encryption on trusted storage, add `--unsigned` to the creation command and expect `UNSIGNED_ENCRYPTED` instead.
+Check for `SIGNED_ENCRYPTED` at revision zero. Confirm the synthetic file appears in the diff and review [coverage](../coverage.md) for omissions. Revision zero has no snapshot to restore. To test unsigned encryption, add `--unsigned` to the creation command and expect `UNSIGNED_ENCRYPTED` instead.
 
 ```sh
 mergesync sync --json
 mergesync signing status --json
 ```
 
-Require a verified transfer. For signed archives, confirm the archive ID, revision, head and publisher public key over an independent authenticated channel. Retain the current checkpoint outside the archive. Keep the project ID, exact selection rules, recipient list, group and fingerprint available for recovery.
+Require `remote` to be `VERIFIED` and check for revision 1. For signed archives, confirm the archive ID, revision, head and publisher public key over an independent authenticated channel. Retain the current checkpoint outside the archive. Keep the project ID, exact selection rules, recipient list, group and fingerprint available for recovery.
 
 ## Join on B and rehearse recovery
 
@@ -56,9 +57,11 @@ mergesync restore
 mergesync status --json
 ```
 
-Compare the bytes with A's file. Before accepting publications from B, verify B's separate signing key from `mergesync signing status --json` and use `mergesync signing trust B_PUBLIC_KEY` on A. Review [publisher trust](signed.md) separately from recipient access.
+Compare the bytes with A's file. For signed archives, verify B's separate signing key from `mergesync signing status --json` and use `mergesync signing trust B_PUBLIC_KEY` on A only if B should publish. Review [publisher trust](signed.md) separately from recipient access.
 
-For the recovery rehearsal keep A offline. Use the independent recovery profile, an up-to-date confirmed checkpoint and a separate verified copy of the archive. In the empty recovery project, substitute `mergesync restore --revision 1` for `restore`, check the original bytes and run `mergesync pull` to check the latest revision. To change who can read the history, [create a separate archive](protection-changes.md). Losing all enrolled identities makes the encrypted history inaccessible.
+For the recovery rehearsal keep A offline. Use the independent recovery profile, an up-to-date confirmed checkpoint and a separate verified copy of the archive. In the empty recovery project, substitute `mergesync restore --revision 1` for `restore`, check the original bytes and run `mergesync pull` to check the latest revision. Compare every restored path and digest against an independent inventory. Check the revision and head with `mergesync signing status --json`.
+
+**Recovery needs an enrolled private identity.** On `ENCRYPTION_KEY_UNAVAILABLE`, `NOT_AN_ENCRYPTION_RECIPIENT` or `DECRYPTION_FAILED`, stop and preserve the archive, profile and pending work. Check the saved identity, recipient policy and archive copy offline. Never reinitialize the target or fall back to plaintext. If every enrolled private identity is lost, the encrypted history is inaccessible. A new key or a signing key cannot recover it.
 
 ## Recovery across projects
 
@@ -125,4 +128,6 @@ The diagram shows a successful transfer. A denial or timeout leaves the snapshot
 
 ## Limits of this build
 
-Use the CLI for setup. The optional [MCP server](../mcp.md) follows the configured profile and existing permissions. Use [protection changes](protection-changes.md) for a reviewed transition to a new archive. Profile protection with UAC, invitations and the WSL publication bridge remain outside this encrypted workflow. Connector operations require the CLI. Do not edit the profile by hand or recreate an existing target to change its protection.
+Use the CLI for setup and [protection changes](protection-changes.md). The optional [MCP server](../mcp.md) follows the configured file profile and existing permissions. Protected profiles, invitations and the WSL publication bridge remain outside this encrypted workflow. Do not edit the profile by hand or recreate an existing target to change its protection.
+
+Only the CLI can run [connectors](../connectors.md). MergeSync bundles no SFTP client. Each encrypted object transferred through a provider is limited to 64 MiB. Verify each provider and destination separately, including interruption and recovery. Multi-provider acceptance remains open.

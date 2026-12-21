@@ -108,7 +108,7 @@ From dev.5, `status` checks each route without receiving or publishing. For a re
 
 For read-only use omit the publisher entry. To contribute, use a separately authorized outbound channel and a dedicated source containing reviewed proposals. Once reviewed, use `mergesync routes $routes publish proposals --expect REVIEW --json`. A person with authority over the original decides which proposals to adopt. There is no automatic forwarding, shared signing key or write-back to a reader's origin.
 
-The [MCP route server](mcp.md#signed-routes-in-the-development-build) can verify and optionally receive. Keep route files, private profiles, publisher keys and received documents outside shared folders. Limit filesystem access independently. A process with unrestricted access to the operator's files can bypass the tool interface.
+The [MCP route server](mcp.md#signed-routes-in-v030) can verify and optionally receive. Keep route files, private profiles, publisher keys and received documents outside shared folders. Limit filesystem access independently. A process with unrestricted access to the operator's files can bypass the tool interface.
 
 ## Failure and recovery
 
