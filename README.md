@@ -11,7 +11,7 @@ MergeSync is an open-source Rust CLI for syncing AI agent memories, project plan
 
 [First sync](docs/workflows/signed.md#start-a-new-archive) · [Test status](docs/status.md) · [Versions](Versions.md) · [Guide for AI agents](llms.txt)
 
-**This branch is 0.4.0-dev.3 (unreleased).** It adds [selection coverage](docs/coverage.md) and experimental [archive encryption](docs/workflows/encrypted.md), [protection changes](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md). Test with disposable data and matching clients. Version 0.3.0 and older clients cannot open encrypted archives.
+**This branch is 0.4.0-dev.4 (unreleased).** It adds [selection coverage](docs/coverage.md) and experimental [archive encryption](docs/workflows/encrypted.md), [protection changes](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md). Test with disposable data and matching clients. Version 0.3.0 and older clients cannot open encrypted archives.
 
 **Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v030). Existing profiles keep their protection mode. [Rehearse the development build on copies](docs/installation.md#rehearse-an-upgrade-from-v030).
 
@@ -64,9 +64,9 @@ sequenceDiagram
 | File selection | Git-ignored, untracked and tracked files in selected folders. |
 | Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
 | AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
-| Storage | Shared folders, including SMB on a NAS. Experimental CLI connectors in 0.4.0-dev.3 allow up to 64 MiB per encrypted object. No SFTP client is bundled. |
+| Storage | Shared folders, including SMB on a NAS. Experimental CLI connectors in 0.4.0-dev.4 allow up to 64 MiB per encrypted object. No SFTP client is bundled. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
-| Review | In 0.4.0-dev.3, [coverage and Clean](docs/coverage.md) report selection gaps, possible deletions and Markdown findings. Both are read-only. |
+| Review | In 0.4.0-dev.4, [coverage and Clean](docs/coverage.md) report selection gaps, possible deletions and Markdown findings. Both are read-only. |
 
 **Keep an independent backup.** Sync can propagate deletions, including those of Git-tracked files. A storage provider can withhold or delete even encrypted data. MergeSync is designed for small project folders and runs only when invoked.
 

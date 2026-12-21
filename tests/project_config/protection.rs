@@ -44,11 +44,7 @@ fn migration_rejects_an_unusable_destination_state_before_publication() {
     start(&l, true);
     init(&l, "beta");
     encrypted(&l, "beta", &[]);
-    let state = PathBuf::from(
-        cmd(&l, "beta", &["config", "list"])["state"]
-            .as_str()
-            .unwrap(),
-    );
+    let state = beta_state(&l);
     let plan = transition(&l, "alpha", "beta", "older-state", &["--dry-run"]);
     fs::create_dir(state.join("history.git")).unwrap();
     let out = l.run(
@@ -86,14 +82,127 @@ fn failed_reuse_preserves_a_fresh_profile() {
     assert_eq!(cmd(&l, "beta", &["encryption", "status"])["pending"], false);
 }
 
+fn unsigned_plaintext_successor(l: &Lab) {
+    init(l, "alpha");
+    encrypted(l, "alpha", &[]);
+    start(l, false);
+    init(l, "beta");
+    let plan = transition(l, "alpha", "beta", "older-state", &["--dry-run"]);
+    transition(
+        l,
+        "alpha",
+        "beta",
+        "older-state",
+        &[
+            "--dangerous-plaintext",
+            "--expect",
+            plan["expect"].as_str().unwrap(),
+        ],
+    );
+}
+
 #[test]
-fn unsigned_migration_cannot_report_an_unverified_original_signature() {
+fn reseeding_a_plaintext_successor_anchors_the_new_lineage() {
+    let l = Lab::new();
+    unsigned_plaintext_successor(&l);
+    l.success("beta", &["restore", "--revision", "2"]);
+    let previous = snapshot(&l.dir("older-state"));
+    let old = beta_state(&l);
+    let binding = old.parent().unwrap().join("config.json");
+    let before: Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
+    assert_eq!(before["unsigned_origin"][0], 2);
+    let dst = l.dir("seeded");
+    fs::create_dir(&dst).unwrap();
+    let path = dst.to_str().unwrap();
+    let plan = cmd(
+        &l,
+        "beta",
+        &["remote", "reseed", "origin", path, "--dry-run"],
+    );
+    assert_eq!(plan["applied"], 2);
+    let args = [
+        "remote",
+        "reseed",
+        "origin",
+        path,
+        "--dangerous-reseed",
+        "--expect",
+        plan["expect"].as_str().unwrap(),
+    ];
+    assert_eq!(cmd(&l, "beta", &args)["activated"], true);
+    l.success("beta", &["status"]);
+    l.success("beta", &["sync"]);
+    assert_eq!(cmd(&l, "beta", &args)["activated"], true);
+    let current = beta_state(&l);
+    let after: Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
+    let journal: Value =
+        serde_json::from_slice(&fs::read(current.join("journal.json")).unwrap()).unwrap();
+    let review: Value =
+        serde_json::from_slice(&fs::read(current.join("reseed.json")).unwrap()).unwrap();
+    assert_eq!(
+        after["unsigned_origin"],
+        serde_json::json!([1, journal["receipt"]])
+    );
+    assert_eq!(
+        review["original"]["unsigned_origin"],
+        before["unsigned_origin"]
+    );
+    assert_eq!(snapshot(&l.dir("older-state")), previous);
+    assert_eq!(cmd(&l, "beta", &["history"]).as_array().unwrap().len(), 1);
+    assert_eq!(
+        fs::read(l.dir("beta/notes/sub/file.md")).unwrap(),
+        b"second\x00revision"
+    );
+}
+
+fn beta_state(l: &Lab) -> PathBuf {
+    PathBuf::from(
+        cmd(l, "beta", &["config", "list"])["state"]
+            .as_str()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn migration_keeps_temporary_repositories_out_of_the_fresh_state() {
+    let l = Lab::new();
+    init(&l, "alpha");
+    start(&l, true);
+    init(&l, "beta");
+    encrypted(&l, "beta", &[]);
+    let state = beta_state(&l);
+    let plan = transition(&l, "alpha", "beta", "older-state", &["--dry-run"]);
+    // At any interruption the state must still pass the fresh-state check
+    // for a retry, even if a temporary Git repository survives the process.
+    std::thread::scope(|scope| {
+        let job = scope.spawn(|| {
+            transition(
+                &l,
+                "alpha",
+                "beta",
+                "older-state",
+                &["--expect", plan["expect"].as_str().unwrap()],
+            )
+        });
+        while !job.is_finished() {
+            for entry in fs::read_dir(&state).unwrap() {
+                let name = entry.unwrap().file_name();
+                assert!(name == "client.lock" || name == "signing", "{name:?}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+}
+
+#[test]
+fn signed_plaintext_migration_audits_the_activated_policy() {
     let l = Lab::new();
     init(&l, "alpha");
     encrypted(&l, "alpha", &[]);
-    start(&l, false);
+    start(&l, true);
     init(&l, "beta");
     let plan = transition(&l, "alpha", "beta", "older-state", &["--dry-run"]);
+    assert_eq!(cmd(&l, "beta", &["audit"])["events"], serde_json::json!([]));
     transition(
         &l,
         "alpha",
@@ -105,6 +214,37 @@ fn unsigned_migration_cannot_report_an_unverified_original_signature() {
             plan["expect"].as_str().unwrap(),
         ],
     );
+    let audit = cmd(&l, "beta", &["audit"]);
+    let events = audit["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["operation"], "encryption.migrate");
+    assert!(events[0]["before"].is_null());
+    let signing = cmd(&l, "beta", &["signing", "status"]);
+    assert_eq!(events[0]["after"]["archive"], signing["archive"]);
+    assert_eq!(events[0]["local_key"], signing["public_key"]);
+}
+
+#[test]
+fn interrupted_cleanup_after_activation_preserves_evidence_without_locking_settings() {
+    let l = Lab::new();
+    unsigned_plaintext_successor(&l);
+    let state = beta_state(&l);
+    let spool = state.parent().unwrap().join("successor.pending");
+    fs::create_dir(&spool).unwrap();
+    fs::write(spool.join("unrelated"), b"keep").unwrap();
+    l.success("beta", &["config", "set", "format", "json"]);
+    l.success("beta", &["restore"]);
+    assert_eq!(fs::read(spool.join("unrelated")).unwrap(), b"keep");
+    assert_eq!(
+        fs::read(l.dir("beta/notes/sub/file.md")).unwrap(),
+        b"second\x00revision"
+    );
+}
+
+#[test]
+fn unsigned_migration_cannot_report_an_unverified_original_signature() {
+    let l = Lab::new();
+    unsigned_plaintext_successor(&l);
     let path = l.dir("older-state/0000000000000001.json");
     let mut entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     entry["original"]["mode"] = serde_json::json!("SIGNED_ENCRYPTED");
@@ -167,11 +307,7 @@ fn retry_transition(to_plaintext: bool) {
     if !to_plaintext {
         encrypted(&l, "beta", &[]);
     }
-    let state = PathBuf::from(
-        cmd(&l, "beta", &["config", "list"])["state"]
-            .as_str()
-            .unwrap(),
-    );
+    let state = beta_state(&l);
     let dir = state.parent().unwrap();
     let config = dir.join("config.json");
     let before = fs::read(&config).unwrap();
@@ -516,4 +652,38 @@ fn stale_preview_and_changed_selection_do_not_write_a_successor() {
     preview.push("--dry-run");
     assert!(!l.run("beta", &preview).status.success());
     assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
+}
+
+#[test]
+fn configured_checks_keep_the_migrated_plaintext_checkpoint() {
+    let l = Lab::new();
+    unsigned_plaintext_successor(&l);
+    l.success("beta", &["restore"]);
+    let doctor = l.run("beta", &["doctor", "--json"]);
+    let checkpoint = cmd(&l, "beta", &["signing", "status"]);
+    l.success(
+        "beta",
+        &["signing", "enable", checkpoint["head"].as_str().unwrap()],
+    );
+    let signed = cmd(&l, "beta", &["signing", "status"]);
+    let access = l.run(
+        "beta",
+        &[
+            "access",
+            "set",
+            signed["public_key"].as_str().unwrap(),
+            "read-only",
+            "--dry-run",
+            "--json",
+        ],
+    );
+    assert!(
+        doctor.status.success() && access.status.success(),
+        "{doctor:?} {access:?}"
+    );
+    let report: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(report["status"]["remote"], "UP_TO_DATE");
+    let preview: Value = serde_json::from_slice(&access.stdout).unwrap();
+    assert_eq!(preview["revision"], 2);
+    assert_eq!(preview["applied"], false);
 }

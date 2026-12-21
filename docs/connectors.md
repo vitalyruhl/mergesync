@@ -2,7 +2,7 @@
 
 [Encrypted archives](workflows/encrypted.md) · [Settings](settings.md) · [Verification](build.md#verification)
 
-**Experimental in 0.4.0-dev.3.** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
+**Experimental in 0.4.0-dev.4.** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
 
 ## Choose a route
 
@@ -66,6 +66,8 @@ After agreeing on the result, prepare it in the local working files. Substitute 
 
 ### Failure and recovery
 
+For a shared unsigned plaintext archive with a connection helper, a peer can restart the archive while you have pending work. Pause writers and back up your files, profile and state. Run `mergesync connector run status --json` and review the revision and token in `REMOTE_REINITIALIZED`. Follow the [shared restart choices](workflows/insecure.md) with the connector prefix. For example, `mergesync connector run sync --force --expect TOKEN` combines independent paths. Substitute `pull` to replace the local selection or `push` to replace the shared selection. **Pull at revision zero deletes all selected local files.** The previous queue is retained in the prior journal and is never replayed automatically. These choices are unavailable for backups, signed archives and encrypted archives.
+
 | Result | Operator response |
 | --- | --- |
 | `CONNECTOR_REQUIRED` | Inspect `connector status` and use the explicit connector command. |
@@ -74,6 +76,7 @@ After agreeing on the result, prepare it in the local working files. Substitute 
 | `CONNECTOR_CONFLICT`, `CONNECTOR_TARGET_CHANGED` or `CONNECTOR_OUTCOME_UNKNOWN` | Inspect the remote history with a fresh `connector run status`. Reconcile the original job before another publication. Never replace an occupied revision. |
 | `CONNECTOR_INVALID_REPLY`, `CONNECTOR_INVALID_INVENTORY` or `CONNECTOR_READBACK_FAILED` | Preserve both copies and investigate the provider and archive integrity before retrying. |
 | `BACKUP_TARGET_ADVANCED` | Check the destination and writer identity. Preserve the original backup and local edits. |
+| `CONNECTOR_OBJECT_TOO_LARGE` | Each encrypted bundle and manifest must fit in 64 MiB. Check the pending count. For a rejected new capture, preserve the original files separately and reduce the change before retrying. If an earlier job already exceeds the limit, preserve its entire profile, state and files. Stop and review recovery with the maintainer. Shrinking the current files cannot change queued bytes. |
 | `CONNECTOR_CLEANUP_PENDING` | The transfer may already have succeeded. Check local `connector status`. The next authorized run first retries release of the original use. |
 
 If work and release both fail, the operation reports the work error. Check `cleanup_pending` separately. The private usage record also survives a crash or a lost readiness reply. A provider must release only the named use and preserve other users' routes and pre-existing connections. A late reply cannot trigger another command or apply edits. A later authorized invocation reads back the remote archive and reconciles committed work against the existing local queue.

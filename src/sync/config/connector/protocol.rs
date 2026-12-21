@@ -47,13 +47,18 @@ struct Reply {
     objects: Option<Vec<String>>,
 }
 
+pub(in crate::sync::config) fn check_size(payload: &[u8]) -> Result<()> {
+    if payload.len() > OBJECT_LIMIT {
+        return fail("CONNECTOR_OBJECT_TOO_LARGE");
+    }
+    Ok(())
+}
+
 // Keep both pipe directions independent. A worker can stop reading mid-object
 // or exit while another process still holds a pipe. Neither can delay the caller
 // indefinitely or re-enter MergeSync after the request returns.
 fn exchange(provider: &Provider, request: &Request, payload: &[u8]) -> Result<(Reply, Vec<u8>)> {
-    if payload.len() > OBJECT_LIMIT {
-        return fail("CONNECTOR_OBJECT_TOO_LARGE");
-    }
+    check_size(payload)?;
     let mut header = serde_json::to_vec(request).map_err(|_| BAD)?;
     header.push(b'\n');
     let body = payload.to_owned();

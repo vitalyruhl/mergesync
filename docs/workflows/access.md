@@ -34,6 +34,8 @@ Restart MCP after changes. Compare policies on all clients and make one disposab
 
 ## Review and recovery
 
+When resolving a conflict, keep every read-only path exactly as it appears in the reviewed remote revision. This includes files the other writer added or deleted. Combine the edits within your grant, then review the entire selection. A rejected change to a read-only path leaves the original queue intact.
+
 The checkpoint freezes the prefix accepted under the previous policy. For later limited revisions the client compares each signed snapshot with its predecessor, including additions, replacements and deletions. A rejected intermediate revision blocks the chain even when a later commit reverses it. Verification may temporarily import bundles into a private scratch repository under the local state directory. Allow space for the history.
 
 If any path is forbidden, the local client stops the whole publication before queueing mixed edits. Preserve local changes, inspect `mergesync diff --json` and review the grant. If a peer already published an invalid revision, pause all writers and preserve both sides. Recover from the last independently verified checkpoint into a separate archive. Never widen trust or manually edit the numbered records to make a denial disappear.

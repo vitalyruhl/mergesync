@@ -98,6 +98,41 @@ fn truncated_task_groups_match_the_reviewed_findings() {
 
 #[cfg(feature = "mcp")]
 #[test]
+fn age_identity_stops_mcp_scan_and_sync_without_disclosing_content() {
+    let lab = Lab::new();
+    lab.init();
+    let marker = lab.dir("exchange/mergesync.json");
+    let before = fs::read(&marker).unwrap();
+    fs::write(
+        lab.dir("alpha/notes/sub/file.md"),
+        "AGE-SECRET-KEY-PQ-1SYNTHETIC",
+    )
+    .unwrap();
+    let replies = super::mcp::rpc(
+        &lab,
+        "alpha",
+        true,
+        &[
+            ("mergesync_status", json!({})),
+            ("mergesync_coverage", json!({})),
+            ("mergesync_clean_scan", json!({})),
+            ("mergesync_sync", json!({})),
+        ],
+    );
+    for reply in &replies[2..] {
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(reply.to_string().contains("SENSITIVE_FILE"));
+        assert!(!reply.to_string().contains("SYNTHETIC"));
+    }
+    assert_eq!(fs::read(marker).unwrap(), before);
+    assert_eq!(
+        fs::read(lab.dir("alpha/src/private.rs")).unwrap(),
+        b"keep local"
+    );
+}
+
+#[cfg(feature = "mcp")]
+#[test]
 fn cli_and_mcp_share_offline_coverage_and_never_accept_another_root() {
     let lab = Lab::new();
     lab.init();

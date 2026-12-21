@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-**[v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) is the current release.** It added signed plaintext to the unsigned plaintext workflow in [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). Existing profiles keep their mode. Protection changes, encryption and external connectors are experimental features of **0.4.0-dev.3 (unreleased)**. Older clients cannot open encrypted archives.
+**[v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) is the current release.** It added signed plaintext to the unsigned plaintext workflow in [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). Existing profiles keep their mode. Protection changes, encryption and external connectors are experimental features of **0.4.0-dev.4 (unreleased)**. Older clients cannot open encrypted archives.
 
 ## Development build verification
 

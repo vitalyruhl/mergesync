@@ -12,6 +12,13 @@ The [published 0.3.0 packages](https://github.com/vitalyruhl/mergesync/releases/
 - **New encrypted archives** can use independent keys for each device and a separate [offline recovery recipient](docs/workflows/encrypted.md#restore-from-a-saved-identity-file). Verify publisher identity separately. Keep the old archive and matching client state until a fresh reader has recovered the intended history.
 - **External storage** requires a trusted local [connector](docs/connectors.md) for each required role. The packages include no SFTP provider. Keep outbound backups separate from shared destinations.
 
+## 0.4.0-dev.4 (unreleased)
+
+- Check selected files for private age identities. Keep all private key material outside the selection.
+- Preserve the verified checkpoint during [protection changes](docs/workflows/protection-changes.md) and recovery. Use the configured profile for diagnostics and access previews.
+- Check outbound backup history and encrypted object sizes. Review the [connector recovery steps](docs/connectors.md#failure-and-recovery) for interrupted transfers and shared restarts.
+- Check a restricted writer's reviewed resolution against the remote version, including changes to read-only files.
+
 ## 0.4.0-dev.3 (unreleased)
 
 - Check the migrated history against its verified checkpoint and recheck the selected signing identity before completing a protection change.

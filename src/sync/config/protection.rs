@@ -132,9 +132,9 @@ impl Profile {
             .transpose()?;
         let mut candidate = self.clone();
         candidate.signing = signing;
-        // A private scratch repository re-imports the verified source chain.
-        // Its parent is the new state, where the independent signing key lives.
-        let scratch = Scratch(tempfile::tempdir_in(&self.state)?);
+        // Scratch, upload receipts and validation trees must stay outside
+        // the fresh state so a crash cannot block the next retry or restore.
+        let scratch = Scratch(tempfile::tempdir_in(parent)?);
         let repo = Repository::new(scratch.path());
         repo.init()?;
         let generation = Generation::default();
@@ -149,7 +149,7 @@ impl Profile {
         for old in history {
             let bytes = repo.load(&old.commit, &self.id)?;
             files::validate(
-                &self.state,
+                parent,
                 &self.project,
                 &self.client_for(&self.state).roots,
                 self.rules.as_deref(),
@@ -162,7 +162,13 @@ impl Profile {
             item.proof = None;
             item.scope = scope.clone();
             item.mode = candidate.mode().to_owned();
-            if !target.publish(&generation, &repo, &mut item, &published)? {
+            if !target.publish_with_signing_state(
+                &generation,
+                &repo,
+                &mut item,
+                &published,
+                &self.state,
+            )? {
                 return Err(CHANGED);
             }
             published.push(item);
@@ -208,6 +214,7 @@ impl Profile {
             return fail("PROTECTION_TRANSITION_UNSUPPORTED");
         }
         if self.signing.is_some()
+            || self.unsigned_origin.is_some()
             || self.remote.is_some()
             || self.state.join("journal.json").try_exists()?
         {
@@ -308,7 +315,7 @@ impl Profile {
         if receipt(&published)? != prepared.head {
             return Err(INVALID);
         }
-        let scratch = Scratch(tempfile::tempdir_in(&self.state)?);
+        let scratch = Scratch(tempfile::tempdir_in(parent)?);
         let restored = Repository::new(scratch.path());
         restored.init()?;
         verified.download(&generation, &restored, &published, 0)?;
@@ -349,6 +356,7 @@ impl Profile {
         let _ = fs::remove_file(spool.join("prepared.json"));
         report["cleanup_pending"] = json!(fs::remove_dir(&spool).is_err());
         *self = candidate;
+        self.record_change("encryption.migrate", Value::Null, json!(self.signing))?;
         Ok(report)
     }
 }

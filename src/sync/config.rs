@@ -462,10 +462,15 @@ impl Profile {
     // before another process committed a new binding.
     fn lock_settings(&self) -> Result<fs::File> {
         let lock = self.lock_transition()?;
-        if marker(
-            self.file.parent().ok_or(Error::UnsafePath)?,
-            "successor.pending",
-        )? {
+        // Activation atomically saves a signing policy or unsigned checkpoint.
+        // After that point a surviving spool is cleanup evidence only.
+        if self.signing.is_none()
+            && self.unsigned_origin.is_none()
+            && marker(
+                self.file.parent().ok_or(Error::UnsafePath)?,
+                "successor.pending",
+            )?
+        {
             return fail("PROTECTION_TRANSITION_PENDING");
         }
         Ok(lock)

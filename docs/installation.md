@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Build from source](build.md) · [First synchronization](workflows/signed.md)
 
-**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)** for the Windows ZIP or Ubuntu packages below. This release supports signed and unsigned plaintext. **0.4.0-dev.3 is unreleased.** Use a separate [source build](build.md) for the [upgrade rehearsal](#rehearse-an-upgrade-from-v030).
+**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)** for the Windows ZIP or Ubuntu packages below. This release supports signed and unsigned plaintext. **0.4.0-dev.4 is unreleased.** Use a separate [source build](build.md) for the [upgrade rehearsal](#rehearse-an-upgrade-from-v030).
 
 The CLI is portable. Use a local copy of a trusted build for your operating system and architecture. If you have the source tree, follow the [build guide](build.md) first. Git must be available on PATH at runtime. Rust and Cargo are needed only on the build machine.
 
@@ -35,17 +35,17 @@ For a signed archive, include agents that share a folder across worktrees in the
 
 ## Rehearse an upgrade from v0.3.0
 
-Use disposable projects and separate private [configuration homes](settings.md#keep-a-private-workspace-together). Keep the original installation available. Installing 0.4.0-dev.3 preserves existing protection modes. New configured file archives still default to signed plaintext.
+Use disposable projects and separate private [configuration homes](settings.md#keep-a-private-workspace-together). Keep the original installation available. Installing 0.4.0-dev.4 preserves existing protection modes. New configured file archives still default to signed plaintext.
 
 1. Pause all writers, including agents, and stop MCP servers. Preserve an independent, matching copy of the complete archive and every client's working files, profiles, state and keys. On each v0.3.0 client, record `mergesync status --json`, `mergesync signing status --json` and `mergesync diff --json` privately. Stop on pending transfers, incoming revisions or conflicts. Keep a test edit unpublished to check the local diff survives.
 2. Select the same development build on every test device. Check the resolved executable paths, `mergesync --version`, `mergesync-mcp --version` if used, and the restarted server's [initialization version](mcp.md#start-a-session). Match any separately installed approval helper to the CLI.
 3. Repeat the checks from step 1 before writing. Compare project, mode, revision, head and local changes, plus archive ID, trusted keys and permissions for signed profiles. Review [selection coverage](coverage.md) with `mergesync coverage --json`. Stop on any unexpected difference. Verify a fresh restore against the published file inventory before resuming test writers.
 
-To try [encryption](workflows/encrypted.md), use fresh ordinary profiles. To copy an existing history, follow [protection changes](workflows/protection-changes.md). All peers must explicitly join the new archive with compatible clients. Version 0.3.0 cannot read encrypted archives.
+To try [encryption](workflows/encrypted.md), use fresh ordinary profiles. To copy an existing history, follow [protection changes](workflows/protection-changes.md). All peers must explicitly join the new archive with compatible clients. Version 0.3.0 cannot read encrypted archives or plaintext successors created by a protection change.
 
 ### Roll back the rehearsal
 
-Pause writers and stop MCP again. Preserve any newer files, queues, profiles, keys and archive separately. Restore the matching v0.3.0 copies and binaries together in isolation. Repeat the version, checkpoint, diff and restore checks. Reconcile newer work with a compatible client before resuming writers on one archive. Never point v0.3.0 at a development profile or encrypted archive. Disabling encryption requires an [explicitly approved migration](workflows/protection-changes.md#publish-and-verify).
+Pause writers and stop MCP again. Preserve any newer files, queues, profiles, keys and archive separately. Restore the matching v0.3.0 copies and binaries together in isolation. Repeat the version, checkpoint, diff and restore checks. Reconcile newer work with a compatible client before resuming writers on one archive. Never point v0.3.0 at a development profile or a migrated archive, even after [explicitly disabling encryption](workflows/protection-changes.md#publish-and-verify).
 
 ## Windows
 
@@ -62,7 +62,7 @@ For a local source build, run the following from the repository root in PowerShe
 ```powershell
 git --version
 Get-FileHash -Algorithm SHA256 -LiteralPath .\target\release\mergesync.exe
-$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.4.0-dev.3'
+$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.4.0-dev.4'
 New-Item -ItemType Directory -Path $bin -ErrorAction Stop
 [IO.File]::Copy((Resolve-Path .\target\release\mergesync.exe).Path, (Join-Path $bin 'mergesync.exe'), $false)
 $env:Path = "$bin;$env:Path"
@@ -103,7 +103,7 @@ Build a native Linux executable. From the repository root, use a shell with Git 
 ```sh
 git --version
 sha256sum ./target/release/mergesync
-bin="$HOME/.local/mergesync-0.4.0-dev.3"
+bin="$HOME/.local/mergesync-0.4.0-dev.4"
 mkdir -p "$HOME/.local"
 mkdir "$bin" && cp -n ./target/release/mergesync "$bin/"
 export PATH="$bin:$PATH"
@@ -127,7 +127,7 @@ The ordinary CLI needs no elevated installation. [OS approval](permissions.md) r
 - Windows uses the system Program Files known folder and the fixed relative path `MergeSync\mergesync-approval.exe`. The helper creates protected per-checkout directories under that same MergeSync directory. Keep normal user access to the install directory read and execute only.
 - On Ubuntu the packaged copy is `/usr/lib/mergesync/mergesync-approval`. To activate it, an administrator must provision a separate root-owned copy at `/usr/local/libexec/mergesync-approval` and a root-owned `/etc/mergesync` directory. The helper uses `/usr/bin/sudo` and `/usr/bin/setfacl` from the `sudo` and `acl` packages. Keep group and other write access disabled on both locations and their ancestors. Review the sudo policy with the administrator. Update the protected copy separately whenever the CLI version changes.
 
-Check the [test matrix](status.md) before relying on this experimental feature. Test approval and cancellation in a disposable checkout first. Encrypted archives and [connectors](connectors.md) require ordinary profiles in 0.4.0-dev.3.
+Check the [test matrix](status.md) before relying on this experimental feature. Test approval and cancellation in a disposable checkout first. Encrypted archives and [connectors](connectors.md) require ordinary profiles in 0.4.0-dev.4.
 
 ## Before connecting clients
 

@@ -317,14 +317,23 @@ impl Client<'_> {
             id: self.id,
         };
         let (generation, history) = store.timeline(&self.scope()?)?;
-        if let Some(journal) = journal {
+        if let Some(journal) = &journal {
             generation.require(&journal.generation, &history)?;
             journal.check(&history)?;
         }
+        config::connector::check_backup_history(self, journal.as_ref(), &history)?;
         Ok((generation, history))
     }
 
     pub fn doctor(&self) -> Result<Report> {
+        self.doctor_inner(false)
+    }
+
+    pub fn doctor_configured(&self) -> Result<Report> {
+        self.doctor_inner(true)
+    }
+
+    fn doctor_inner(&self, configured: bool) -> Result<Report> {
         if !std::process::Command::new("git")
             .arg("--version")
             .output()
@@ -332,7 +341,7 @@ impl Client<'_> {
         {
             return fail("GIT_UNAVAILABLE");
         }
-        let report = self.execute(Action::Status)?;
+        let report = self.execute_inner(Action::Status, false, configured)?;
         if report.remote == "OFFLINE" {
             return fail("OFFLINE");
         }
@@ -565,6 +574,7 @@ impl Client<'_> {
             match store.history(&journal.scope, &journal.generation) {
                 Ok(history) => {
                     journal.check(&history)?;
+                    config::connector::check_backup_history(self, Some(&journal), &history)?;
                     store.verify(&journal.generation, &history)?;
                     report.revision = Some(history.len());
                     report.remote = if journal.applying.is_some() {
@@ -620,14 +630,6 @@ impl Client<'_> {
         let mut partial = false;
         let publishing = restore.is_none() && !matches!(action, Action::Pull);
         if publishing {
-            if let Some(policy) = self.signing {
-                policy.check_local_access(&repo, self.id, journal.base.as_deref(), &live)?;
-            }
-            let last = journal.last();
-            let capture = match last {
-                Some(commit) => repo.load(commit, self.id)? != live,
-                None => !live.is_empty(),
-            };
             // A lost connector reply can leave the reviewed snapshot queued
             // even though its merge was committed. Reuse that exact source.
             let retry_review = config::connector::is_active()
@@ -636,6 +638,35 @@ impl Client<'_> {
                     .pending
                     .last()
                     .is_some_and(|pending| pending.reviewed == reviewed);
+            if let Some(expected) = &reviewed
+                && !retry_review
+            {
+                let history = store.history(&journal.scope, &journal.generation)?;
+                journal.check(&history)?;
+                if history.last().map(|r| &r.commit) != Some(expected) {
+                    if !history.iter().any(|r| &r.commit == expected) {
+                        return fail("DIVERGED_HISTORY");
+                    }
+                    // Refresh only the conflict. A stale decision must not
+                    // enter the pending chain or replace its queued events.
+                    store.download(&journal.generation, &repo, &history, journal.applied)?;
+                    journal.conflict = history.last().map(|r| r.commit.clone());
+                    journal.record(&path)?;
+                    return fail("CONFLICT");
+                }
+            }
+            if let Some(policy) = self.signing {
+                // A conflict records the authenticated, imported remote commit.
+                // The reviewed selection replaces that snapshot, not the old
+                // local base. Check its delta before replacing pending work.
+                let parent = reviewed.as_deref().or(journal.base.as_deref());
+                policy.check_local_access(&repo, self.id, parent, &live)?;
+            }
+            let last = journal.last();
+            let capture = match last {
+                Some(commit) => repo.load(commit, self.id)? != live,
+                None => !live.is_empty(),
+            };
             if retry_review && capture {
                 return fail("SOURCE_CHANGED");
             }
@@ -663,7 +694,8 @@ impl Client<'_> {
                 journal.known.extend(events.clone());
             }
             if let Some(commit) = candidate {
-                if reviewed.is_some() {
+                if let Some(tip) = reviewed.as_deref() {
+                    config::connector::check_reviewed_capture(self, &repo, &live, &commit, tip)?;
                     // The reviewed snapshot descends from the last pending commit.
                     // The merge commit will also retain the reviewed remote parent.
                     events = journal.pending.drain(..).flat_map(|p| p.events).collect();
@@ -730,12 +762,24 @@ impl Client<'_> {
         if config::connector::backup_active() {
             return fail("BACKUP_TARGET_ADVANCED");
         }
+        let after = repo.load(&apply.commit, self.id)?;
         if self.signing.is_some() || self.encryption.is_some() || config::connector::is_active() {
             let (generation, history) = self.checked_timeline()?;
             let prefix = history.get(..apply.revision).ok_or(INVALID)?;
-            if receipt(prefix)? != apply.receipt
-                || prefix.last().map(|r| &r.commit) != Some(&apply.commit)
-            {
+            // Pulling an empty generation records a private empty snapshot
+            // for crash recovery. Like a nonempty prefix, that approved r0
+            // remains valid if a peer appends in the same generation.
+            let matches_tip = match prefix.last() {
+                Some(item) => item.commit == apply.commit,
+                None => {
+                    self.signing.is_none()
+                        && self.encryption.is_none()
+                        && generation.slot != 0
+                        && apply.before.is_some()
+                        && after.is_empty()
+                }
+            };
+            if receipt(prefix)? != apply.receipt || !matches_tip {
                 return fail("DIVERGED_HISTORY");
             }
             Store {
@@ -750,7 +794,6 @@ impl Client<'_> {
             Some(id) => repo.load(id, self.id)?,
             None => Files::new(),
         };
-        let after = repo.load(&apply.commit, self.id)?;
         for name in live.keys().chain(before.keys()).chain(after.keys()) {
             if live.get(name) != before.get(name) && live.get(name) != after.get(name) {
                 return fail("SOURCE_CHANGED");
@@ -792,22 +835,7 @@ impl Client<'_> {
             journal.check(&history)?;
             // Backup clients may recognize their own lost acknowledgements.
             // They never reconcile another writer into the working directory.
-            if config::connector::backup_active() {
-                for (index, r) in history.iter().skip(journal.verified()).enumerate() {
-                    if journal
-                        .pending
-                        .get(index)
-                        .is_none_or(|p| p.commit != r.commit || p.commit != r.source)
-                        || self.signing.is_some_and(|s| {
-                            r.proof
-                                .as_ref()
-                                .is_none_or(|proof| proof.signer != s.public_key)
-                        })
-                    {
-                        return fail("BACKUP_TARGET_ADVANCED");
-                    }
-                }
-            }
+            config::connector::check_backup_history(self, Some(journal), &history)?;
             if let Some(revision) = restore {
                 let n = revision.unwrap_or(history.len());
                 if n == 0 || n > history.len() {

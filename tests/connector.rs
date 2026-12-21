@@ -277,6 +277,19 @@ mod tests {
             ]);
         }
 
+        fn register_backup(&self) {
+            self.ok(&["connector", "remove", "--keep-local-mirror"]);
+            self.ok(&[
+                "connector",
+                "set",
+                "team",
+                "direct",
+                self.path("tools/worker.exe").to_str().unwrap(),
+                WORKER_MS,
+                "backup",
+            ]);
+        }
+
         fn state(&self) -> PathBuf {
             fs::read_dir(self.path("profiles"))
                 .unwrap()
@@ -766,6 +779,10 @@ mod tests {
         for action in ["restore", "pull", "resolve"] {
             assert!(!lab.run(&["connector", "run", action]).status.success());
         }
+        for action in ["sync", "push", "pull"] {
+            let denied = lab.run(&["connector", "run", action, "--force", "--expect", "token"]);
+            assert!(String::from_utf8_lossy(&denied.stderr).contains("CONNECTOR_BACKUP_ONLY"));
+        }
         assert!(lab.calls().is_empty());
         lab.ok(&["connector", "run", "status"]);
         assert!(lab.calls().iter().all(|c| c["purpose"] == "backup"));
@@ -800,12 +817,14 @@ mod tests {
         fs::write(peer.path("project/notes/a.md"), b"peer-only change").unwrap();
         peer.ok(&["sync"]);
         let remote = fs::read(mirror.join("0000000000000002.json")).unwrap();
-        let out = owner.run(&["connector", "run", "sync", "--json"]);
-        assert!(!out.status.success(), "{out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("BACKUP_TARGET_ADVANCED"),
-            "{out:?}"
-        );
+        for action in ["status", "signing-status", "sync"] {
+            let out = owner.run(&["connector", "run", action, "--json"]);
+            assert!(!out.status.success(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("BACKUP_TARGET_ADVANCED"),
+                "{out:?}"
+            );
+        }
         assert_eq!(
             fs::read(owner.path("project/notes/a.md")).unwrap(),
             b"local only"
@@ -816,6 +835,24 @@ mod tests {
         );
         assert!(!mirror.join("0000000000000003.json").exists());
         assert_eq!(owner.calls().last().unwrap()["hook"], "release");
+        let file = owner.path("project/notes/a.md");
+        fs::write(&file, b"offline edit").unwrap();
+        let changed = owner.edit_during_sync("waiting", || {
+            fs::write(&file, b"edit during login").unwrap();
+        });
+        assert!(
+            String::from_utf8_lossy(&changed.stderr).contains("SOURCE_CHANGED"),
+            "{changed:?}"
+        );
+        assert_eq!(owner.pending(), 1);
+        let preserved = owner.journal()["pending"][0].clone();
+        let blocked = owner.run(&["connector", "run", "sync"]);
+        assert!(
+            String::from_utf8_lossy(&blocked.stderr).contains("BACKUP_TARGET_ADVANCED"),
+            "{blocked:?}"
+        );
+        assert_eq!(owner.journal()["pending"][0], preserved);
+        assert_eq!(fs::read(file).unwrap(), b"edit during login");
     }
 
     #[test]
@@ -908,6 +945,125 @@ mod tests {
         a.ok(&["connector", "run", "sync"]);
         b.ok(&["connector", "run", "restore"]);
         (a, b)
+    }
+
+    #[test]
+    fn backup_rejects_oversized_objects_before_enqueue_or_publication() {
+        let lab = Lab::new();
+        lab.transport(false);
+        lab.register_backup();
+        let file = lab.path("project/notes/a.md");
+        let mut data = vec![0u8; 65 * 1024 * 1024];
+        getrandom::fill(&mut data).unwrap();
+        fs::write(&file, &data).unwrap();
+        let sync = ["connector", "run", "sync"];
+        let out = lab.run(&sync);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("CONNECTOR_OBJECT_TOO_LARGE"),
+            "{out:?}"
+        );
+        assert!(fs::read(&file).unwrap() == data);
+        assert!(lab.calls().is_empty());
+        assert_eq!(lab.pending(), 0);
+        assert!(
+            !lab.state()
+                .join("history.git/refs/mergesync/snapshots")
+                .exists()
+        );
+        assert!(fs::read_dir(lab.state()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".tmp")
+        }));
+        for dir in ["mirror", "tools/archive"] {
+            assert_eq!(fs::read_dir(lab.path(dir)).unwrap().count(), 1);
+        }
+        fs::write(file, b"smaller").unwrap();
+        lab.ok(&sync);
+        assert_eq!(lab.pending(), 0);
+        assert!(lab.path("tools/archive/0000000000000001.json").is_file());
+    }
+
+    #[test]
+    fn transfer_preserves_an_existing_oversized_job_without_appending_behind_it() {
+        let lab = Lab::new();
+        lab.transport(true);
+        // Model the pre-fix queue with the same local capture code, temporarily
+        // using only the connection provider so no transfer limit is applied.
+        let config = lab.state().with_file_name("config.json");
+        let original = fs::read(&config).unwrap();
+        let mut connection: Value = serde_json::from_slice(&original).unwrap();
+        connection["connector"]["transfer"] = Value::Null;
+        fs::write(&config, serde_json::to_vec(&connection).unwrap()).unwrap();
+        let file = lab.path("project/notes/a.md");
+        let mut data = vec![0u8; 65 * 1024 * 1024];
+        getrandom::fill(&mut data).unwrap();
+        fs::write(&file, data).unwrap();
+        lab.mode("denied");
+        let sync = ["connector", "run", "sync"];
+        let denied = lab.run(&sync);
+        assert!(
+            String::from_utf8_lossy(&denied.stderr).contains("CONNECTOR_DENIED"),
+            "{denied:?}"
+        );
+        assert_eq!(lab.pending(), 1);
+        let queued = lab.journal();
+        fs::write(config, original).unwrap();
+        fs::write(&file, b"smaller").unwrap();
+        lab.mode("");
+        let out = lab.run(&sync);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("CONNECTOR_OBJECT_TOO_LARGE"),
+            "{out:?}"
+        );
+        assert_eq!(lab.journal(), queued);
+        assert_eq!(fs::read(file).unwrap(), b"smaller");
+        for dir in ["mirror", "tools/archive"] {
+            assert_eq!(fs::read_dir(lab.path(dir)).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn backup_rejects_peer_before_checkpoint_or_mirror_changes() {
+        let (owner, peer) = shared_pair();
+        owner.register_backup();
+        fs::write(peer.path("project/notes/a.md"), b"peer-only change").unwrap();
+        peer.ok(&["connector", "run", "sync"]);
+        let journal = owner.journal();
+        let archive = owner.path("tools/archive");
+        let second = archive.join("0000000000000002.json");
+        let manifest = fs::read(&second).unwrap();
+        for action in ["signing-status", "status", "sync"] {
+            let out = owner.run(&["connector", "run", action, "--json"]);
+            assert!(!out.status.success(), "{action}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("BACKUP_TARGET_ADVANCED"),
+                "{action}: {out:?}"
+            );
+            assert_eq!(owner.journal(), journal);
+            assert_eq!(fs::read_dir(owner.path("mirror")).unwrap().count(), 3);
+            assert_eq!(fs::read(&second).unwrap(), manifest);
+            assert_eq!(fs::read_dir(&archive).unwrap().count(), 5);
+            assert_eq!(
+                fs::read(owner.path("project/notes/a.md")).unwrap(),
+                b"local only"
+            );
+        }
+        let file = owner.path("project/notes/a.md");
+        fs::write(&file, b"still local").unwrap();
+        let out = owner.run(&["connector", "run", "sync"]);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("BACKUP_TARGET_ADVANCED"),
+            "{out:?}"
+        );
+        assert_eq!(owner.journal(), journal);
+        assert_eq!(fs::read(file).unwrap(), b"still local");
+        fs::remove_file(second).unwrap();
+        owner.ok(&["connector", "run", "signing-status"]);
+        owner.ok(&["connector", "remove", "--keep-local-mirror"]);
     }
 
     #[test]
@@ -1063,8 +1219,20 @@ mod tests {
 
     #[test]
     fn direct_transport_reconciles_a_lost_acknowledgement_without_replaying() {
+        reconcile_lost_acknowledgement(false);
+    }
+
+    #[test]
+    fn backup_reconciles_its_own_lost_acknowledgement_without_replaying() {
+        reconcile_lost_acknowledgement(true);
+    }
+
+    fn reconcile_lost_acknowledgement(backup: bool) {
         let lab = Lab::new();
         lab.transport(false);
+        if backup {
+            lab.register_backup();
+        }
         lab.mode("lost");
         assert!(!lab.run(&["connector", "run", "sync"]).status.success());
         assert!(lab.path("tools/archive/0000000000000001.json").is_file());
@@ -1091,5 +1259,112 @@ mod tests {
         fs::remove_file(lab.path("tools/archive/0000000000000001.json")).unwrap();
         assert!(!lab.run(&["connector", "run", "sync"]).status.success());
         assert!(lab.path("mirror/0000000000000001.json").is_file());
+    }
+
+    #[test]
+    fn connection_only_restart_requires_review_and_preserves_the_prior_queue() {
+        for action in ["pull", "push", "sync"] {
+            review_restart(action);
+        }
+    }
+
+    fn review_restart(action: &str) {
+        let a = Lab::new();
+        let b = Lab::new();
+        for lab in [&a, &b] {
+            fs::remove_file(lab.path("project/notes/a.md")).unwrap();
+        }
+        a.wait_profile(WORKER_MS);
+        a.ok(&["connector", "run", "sync"]);
+        b.ok(&[
+            "remote",
+            "add",
+            "origin",
+            a.path("mirror").to_str().unwrap(),
+        ]);
+        b.ok(&["sync"]);
+        b.ok(&["init", "--dangerous-reinit"]);
+        fs::write(a.path("project/notes/a.md"), "queued").unwrap();
+        let sync = a.run(&["connector", "run", "sync"]);
+        assert!(
+            String::from_utf8_lossy(&sync.stderr).contains("REMOTE_REINITIALIZED"),
+            "{sync:?}"
+        );
+        assert_eq!(a.pending(), 1);
+        let queued = a.journal();
+        let status = a.run(&["connector", "run", "status", "--json"]);
+        let warning: Value = serde_json::from_slice(&status.stderr).unwrap();
+        assert_eq!(warning["error"], "REMOTE_REINITIALIZED");
+        assert_eq!(warning["revision"], 0);
+        let token = warning["token"].as_str().unwrap();
+        let adopt =
+            |token: &str| a.run(&["connector", "run", action, "--force", "--expect", token]);
+        fs::write(a.path("project/notes/a.md"), "current").unwrap();
+        let stale = adopt("stale");
+        assert!(
+            String::from_utf8_lossy(&stale.stderr).contains("TARGET_CHANGED"),
+            "{stale:?}"
+        );
+        assert_eq!(a.journal(), queued);
+        let adopted = adopt(token);
+        assert!(adopted.status.success(), "{adopted:?}");
+        assert_eq!(a.pending(), 0);
+        let prior = fs::read_dir(a.state())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("prior-")
+            })
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(prior).unwrap()).unwrap(),
+            queued
+        );
+        let report: Value =
+            serde_json::from_str(&a.ok(&["connector", "run", "status", "--json"])).unwrap();
+        assert_eq!(report["remote"], "UP_TO_DATE");
+        if action == "pull" {
+            assert_eq!(report["applied"], 0);
+            assert!(!a.path("project/notes/a.md").exists());
+            // Recreate the interrupted empty apply from its pinned snapshots.
+            // An append in the same generation must not strand the journal.
+            let repo = a.state().join("history.git");
+            let empty = fs::read_dir(repo.join("refs/mergesync/snapshots"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .find(|id| {
+                    Command::new("git")
+                        .current_dir(&repo)
+                        .args(["cat-file", "blob", &format!("{id}:snapshot")])
+                        .output()
+                        .unwrap()
+                        .stdout
+                        == b"[1,\"sample\",[]]\n"
+                })
+                .unwrap();
+            let mut interrupted = a.journal();
+            interrupted["applying"] = serde_json::json!({
+                "before": queued["pending"][0]["commit"], "commit":empty,
+                "revision":0, "receipt":interrupted["receipt"]
+            });
+            fs::write(
+                a.state().join("journal.json"),
+                serde_json::to_vec(&interrupted).unwrap(),
+            )
+            .unwrap();
+            fs::write(a.path("project/notes/a.md"), "queued").unwrap();
+            fs::write(b.path("project/notes/a.md"), "next").unwrap();
+            b.ok(&["sync"]);
+            a.ok(&["connector", "run", "sync"]);
+            assert!(a.journal()["applying"].is_null());
+            a.ok(&["connector", "run", "pull"]);
+            assert_eq!(fs::read(a.path("project/notes/a.md")).unwrap(), b"next");
+        } else {
+            b.ok(&["pull"]);
+            assert_eq!(fs::read(b.path("project/notes/a.md")).unwrap(), b"current");
+        }
     }
 }

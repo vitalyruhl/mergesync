@@ -1,11 +1,13 @@
 //! Host-local, explicitly invoked providers.
 use super::*;
+use crate::sync::{Files, Revision, repository::Repository};
 use serde_json::{Value, json};
 use std::{cell::RefCell, io::Read, rc::Rc};
 
 mod mirror;
 mod protocol;
 pub(in crate::sync) use mirror::{publish, recheck, recheck_after_apply};
+pub(super) use protocol::check_size;
 
 const BAD: Error = Error::Sync("INVALID_CONNECTOR");
 const TOOL: Error = Error::Sync("INVALID_CONNECTOR_PROVIDER");
@@ -118,6 +120,10 @@ fn token(value: &str) -> bool {
 }
 
 impl Connector {
+    pub(super) fn has_transfer(&self) -> bool {
+        self.transfer.is_some()
+    }
+
     pub fn is_backup(&self) -> bool {
         self.backup
     }
@@ -157,6 +163,7 @@ struct Session {
     usage: Usage,
     needs_release: bool,
     snapshot: Option<pending::Snapshot>,
+    first_capture: bool,
     staging: RefCell<Option<PathBuf>>,
     head: RefCell<Option<mirror::Head>>,
 }
@@ -168,6 +175,60 @@ thread_local! {
 
 pub(in crate::sync) fn backup_active() -> bool {
     ACTIVE.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.config.is_backup()))
+}
+
+// Only our own unacknowledged publications may follow a backup checkpoint.
+// Enforce this for the staged history as well as status and transfer retries.
+pub(in crate::sync) fn check_backup_history(
+    client: &Client<'_>,
+    journal: Option<&Journal>,
+    history: &[Revision],
+) -> Result<()> {
+    if !backup_active() {
+        return Ok(());
+    }
+    let verified = journal.map_or(0, Journal::verified);
+    for (index, item) in history.iter().skip(verified).enumerate() {
+        if journal
+            .and_then(|j| j.pending.get(index))
+            .is_none_or(|p| p.commit != item.commit || p.commit != item.source)
+            || client.signing.is_some_and(|s| {
+                item.proof
+                    .as_ref()
+                    .is_none_or(|proof| proof.signer != s.public_key)
+            })
+        {
+            return fail("BACKUP_TARGET_ADVANCED");
+        }
+    }
+    Ok(())
+}
+
+// The final merge or manifest can differ from a local capture. Check both
+// actual ciphertexts before creating even a local mirror object.
+pub(in crate::sync) fn check_publication(bundle: &[u8], manifest: &[u8]) -> Result<()> {
+    if transfer_active() {
+        check_size(bundle)?;
+        check_size(manifest)?;
+    }
+    Ok(())
+}
+
+fn transfer_active() -> bool {
+    ACTIVE.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.config.transfer.is_some()))
+}
+
+pub(in crate::sync) fn check_reviewed_capture(
+    client: &Client<'_>,
+    repo: &Repository,
+    live: &Files,
+    commit: &str,
+    tip: &str,
+) -> Result<()> {
+    if transfer_active() && repo.load(tip, client.id)? != *live {
+        pending::check_merge(client, repo, live, commit, tip)?;
+    }
+    Ok(())
 }
 
 pub(in crate::sync) fn is_active() -> bool {
@@ -210,6 +271,7 @@ impl Session {
             },
             needs_release: false,
             snapshot: None,
+            first_capture: false,
             staging: RefCell::new(None),
             head: RefCell::new(None),
         };
@@ -236,7 +298,9 @@ impl Session {
         }
         // Never hold a previous lease hostage to an unavailable source or key.
         // A fresh job still captures its inputs before any new negotiation.
-        session.snapshot = Some(profile.prepare_connector_snapshot(action)?);
+        let (snapshot, first_capture) = profile.prepare_connector_snapshot(action)?;
+        session.snapshot = Some(snapshot);
+        session.first_capture = first_capture;
         session.negotiate()?;
         if config.connection.is_some() {
             // A crash between acquire and recording the handle still leaves
@@ -385,7 +449,7 @@ impl Profile {
         if self.require_uac
             || !matches!(
                 action,
-                "status" | "sync" | "push" | "pull" | "restore" | "resolve"
+                "status" | "sync" | "push" | "pull" | "restore" | "resolve" | "adopt"
             )
         {
             return Err(BAD);
@@ -398,6 +462,15 @@ impl Profile {
         if config.is_backup() && !matches!(action, "status" | "sync" | "push") {
             return fail("CONNECTOR_BACKUP_ONLY");
         }
+        // Adopting a generation must preserve the prior queue verbatim.
+        if action == "adopt" {
+            if self.encryption.is_some() {
+                return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+            }
+            if self.signing.is_some() {
+                return fail("SIGNED_OPERATION_UNSUPPORTED");
+            }
+        }
         if is_active() {
             return fail("CONNECTOR_BUSY");
         }
@@ -408,10 +481,20 @@ impl Profile {
             self.check_connector_binding()?;
             ACTIVE.with(|active| active.replace(Some(Rc::clone(&session))));
             let _active = Active;
-            if session.config.transfer.is_some() {
-                session.refresh()?;
+            let snapshot = session.snapshot.as_ref().ok_or(BAD)?;
+            let ready = if session.config.transfer.is_some() {
+                session.refresh()
+            } else if config.is_backup() && session.first_capture {
+                self.client(None)?.checked_timeline().map(drop)
+            } else {
+                Ok(())
+            };
+            if matches!(ready, Err(Error::Sync("BACKUP_TARGET_ADVANCED"))) && session.first_capture
+            {
+                self.reject_first_capture(snapshot)?;
             }
-            self.check_connector_snapshot(session.snapshot.as_ref().ok_or(BAD)?)?;
+            ready?;
+            self.check_connector_snapshot(snapshot)?;
             run()
         })();
         let cleanup = Rc::get_mut(&mut session).ok_or(BAD)?.finish();

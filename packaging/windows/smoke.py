@@ -188,6 +188,44 @@ def exercise(root, env, candidate, version, previous=None):
             and (notes / "excluded.tmp").read_bytes() == b"keep local\n", "Recovery mismatch")
 
 
+def check_plaintext_successor(root, env, candidate, previous):
+    """A plaintext export retains history fields that 0.3.0 cannot interpret."""
+    cli = candidate / "mergesync.exe"
+    source, reader = root / "encrypted", root / "converted"
+    archive, successor = root / "origin", root / "successor"
+    for path in (archive, successor, root / "legacy-state"):
+        path.mkdir()
+    for project in (source, reader):
+        (project / "notes").mkdir(parents=True)
+        (project / ".syncignore").write_bytes(b"*.tmp\n")
+        run(cli, project, env, "init", "--id", "conversion", "--root", "notes")
+    (source / "notes/example.md").write_bytes(b"preserved")
+    recipient = json.loads(run(cli, source, env, "encryption", "keygen", "--json"))["recipient"]
+    group = root / "conversion-recipients.txt"
+    group.write_bytes((recipient + "\n").encode())
+    run(cli, source, env, "encryption", "configure", group)
+    run(cli, source, env, "remote", "add", "origin", archive, "--init", "--unsigned")
+    run(cli, source, env, "sync")
+    migrate = ("encryption", "migrate", source, successor)
+    review = json.loads(run(cli, reader, env, *migrate, "--dry-run", "--json"))
+    require(review["plaintext_exposure"] and review["revision"] == 1, "Unexpected migration")
+    run(cli, reader, env, *migrate, "--dangerous-plaintext", "--expect", review["expect"])
+    run(cli, reader, env, "restore")
+    require((reader / "notes/example.md").read_bytes() == b"preserved", "Migration failed")
+    before = snapshot(archive, successor, reader)
+    # Use explicit paths and an empty home so a newer profile cannot mask
+    # the archive format rejection in the previous reader.
+    old = subprocess.run(
+        [previous / "mergesync.exe", "status", "--project", reader, "--state",
+         root / "legacy-state", "--target", successor, "--id", "conversion", "--root", "notes"],
+        cwd=reader, env={**env, "MERGESYNC_HOME": str(root / "legacy-home")},
+        input=b"", capture_output=True, timeout=60,
+    )
+    require(old.returncode == 1 and b"INVALID_HISTORY" in old.stderr,
+            "Expected 0.3.0 to reject migrated plaintext history")
+    require(snapshot(archive, successor, reader) == before, "Downgrade check changed files")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path)
@@ -218,6 +256,8 @@ def main():
             check_commands(previous, old, root, env)
             exercise(root, env, candidate, version, previous)
             print(f"Signed plaintext upgrade {old} to {version} preserved r1 and published r2")
+            check_plaintext_successor(root, env, candidate, previous)
+            print(f"Verified that {old} rejects migrated plaintext history")
 
 
 if __name__ == "__main__":

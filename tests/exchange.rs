@@ -248,6 +248,28 @@ fn bootstrap_must_bind_the_expected_project_key_and_head() {
 }
 
 #[test]
+fn age_identity_in_markdown_stops_exchange_review() {
+    let lab = Lab::new();
+    lab.init();
+    for marker in ["AGE-SECRET-KEY-1", "AGE-SECRET-KEY-PQ-1"] {
+        fs::write(
+            lab.path("source/topic/note.md"),
+            format!("note\n{marker}SYNTHETIC"),
+        )
+        .unwrap();
+        let out = lab.run("preview", "writer", &[]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stderr, b"mergesync: SENSITIVE_FILE\n");
+        assert!(out.stdout.is_empty());
+        assert!(blobs(&lab.path("relay")).is_empty());
+    }
+    assert_eq!(
+        fs::read(lab.path("unrelated/original")).unwrap(),
+        b"preserve"
+    );
+}
+
+#[test]
 fn source_review_and_local_state_must_not_be_bypassed() {
     let lab = Lab::new();
     for (state, source, dest, file) in [

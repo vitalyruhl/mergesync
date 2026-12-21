@@ -32,6 +32,7 @@ Project setup:
   mergesync connector status | connector remove [--keep-local-mirror]
   mergesync connector run status|signing-status|sync|pull|push|restore
   mergesync connector run resolve --reviewed COMMIT
+  mergesync connector run pull|sync|push --force --expect TOKEN    shared unsigned plaintext after restart
   mergesync signing status | signing enable HEAD | signing join ARCHIVE REV HEAD PUBLIC_KEY [LEGACY_COUNT]
   mergesync signing trust PUBLIC_KEY | signing rotate HEAD | signing revoke PUBLIC_KEY HEAD
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
@@ -129,6 +130,27 @@ fn setup_failure(e: Error, json: bool) -> Failure {
     }
     (if e.code() == "NOT_CONFIGURED" { 2 } else { 1 }, "")
 }
+fn connector_failure(e: Error, profile: &Profile, as_json: bool) -> Failure {
+    if let Error::Reinitialized { token, revision } = &e
+        && profile.connector.as_ref().is_some_and(|c| !c.is_backup())
+        && profile.signing.is_none()
+        && profile.encryption.is_none()
+    {
+        let next = "Review the restarted archive and local queue. Choose connector run pull, sync or push with --force --expect TOKEN. Pull can delete selected files.";
+        if as_json {
+            eprintln!(
+                "{}",
+                json!({"error": e.code(), "revision":revision, "token":token, "next":next})
+            );
+        } else {
+            eprintln!("mergesync: {} revision={revision} token={token}", e.code());
+            eprintln!("{next}");
+        }
+        return (1, "");
+    }
+    setup_failure(e, as_json)
+}
+
 fn failure(e: Error) -> Failure {
     if let Error::Reinitialized { token, revision } = &e {
         eprintln!("Shared history restarted. New revision={revision}. Local files unchanged.");
@@ -285,7 +307,10 @@ impl<'a> Args<'a> {
                     a.dry_run = true
                 }
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
-                "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
+                "--force"
+                    if matches!(cmd, "init" | "pull" | "sync" | "push" | "connector")
+                        && !a.force =>
+                {
                     a.force = true
                 }
                 "--dangerous-reinit" if cmd == "init" && !a.dangerous => a.dangerous = true,
@@ -295,7 +320,14 @@ impl<'a> Args<'a> {
                 "--expect"
                     if matches!(
                         cmd,
-                        "pull" | "push" | "sync" | "remote" | "join" | "access" | "encryption"
+                        "pull"
+                            | "push"
+                            | "sync"
+                            | "remote"
+                            | "join"
+                            | "access"
+                            | "encryption"
+                            | "connector"
                     ) && a.expect.is_none() =>
                 {
                     a.expect = Some(value()?)
@@ -352,11 +384,14 @@ fn project_command(
             // refreshed archive before returning a checkpoint to the caller.
             let report = profile
                 .with_connector("status", || profile.signing_status())
-                .map_err(|e| setup_failure(e, as_json))?;
+                .map_err(|e| connector_failure(e, profile, as_json))?;
             print_value(&report, as_json);
         }
         ("connector", ["run", operation]) => {
             let action = match *operation {
+                "sync" if args.force => Action::Adopt(Decision::Sync, args.expect.ok_or(USAGE)?),
+                "push" if args.force => Action::Adopt(Decision::Push, args.expect.ok_or(USAGE)?),
+                "pull" if args.force => Action::Adopt(Decision::Pull, args.expect.ok_or(USAGE)?),
                 "status" => Action::Status,
                 "sync" | "push" => Action::Sync,
                 "pull" => Action::Pull,
@@ -365,10 +400,10 @@ fn project_command(
                 _ => return Err(USAGE),
             };
             let report = profile
-                .with_connector(operation, || {
+                .with_connector(if args.force { "adopt" } else { operation }, || {
                     profile.client(None)?.execute_configured(action)
                 })
-                .map_err(|e| setup_failure(e, as_json))?;
+                .map_err(|e| connector_failure(e, profile, as_json))?;
             print_value(&json!(report), as_json);
         }
         ("connector", args) => print_value(
@@ -522,7 +557,7 @@ fn project_command(
         }
         ("doctor", []) => {
             let client = profile.client(None).map_err(failure)?;
-            let info = client.doctor().map_err(failure)?;
+            let info = client.doctor_configured().map_err(failure)?;
             print_value(
                 &json!({"config":profile.location(),"project_id":profile.id,"project":profile.project,"status":info}),
                 as_json,
@@ -852,6 +887,13 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         let cutover = recovery || matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
         if cutover != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+    } else if cmd == "connector" && (a.force || a.expect.is_some()) {
+        if !a.force
+            || a.expect.is_none()
+            || !matches!(a.words.as_slice(), ["run", "pull" | "sync" | "push"])
+        {
             return Err(USAGE);
         }
     } else if cmd != "init"

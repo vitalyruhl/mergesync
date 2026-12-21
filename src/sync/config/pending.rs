@@ -1,7 +1,10 @@
 //! Capture to the ordinary local journal before a connector can prompt or fail.
 //! Neither acquiring a connection nor returning it holds the client lock.
 use super::*;
-use crate::sync::{Files, Generation, Pending, encode, files, repository::Repository};
+use crate::sync::{
+    Files, Generation, Pending, encode, files,
+    repository::{Repository, Scratch},
+};
 
 #[derive(PartialEq)]
 pub(super) struct Snapshot {
@@ -16,6 +19,49 @@ fn inventory(live: &Files) -> Result<String> {
         .map(|(name, data)| (name, digest(data)))
         .collect();
     Ok(digest(&encode(&files)?))
+}
+
+fn check_bundle(client: &Client<'_>, bundle: &[u8]) -> Result<()> {
+    // age adds framing and recipient data. A Git bundle already over the
+    // limit cannot fit. Otherwise measure the actual encrypted object.
+    connector::check_size(bundle)?;
+    let encryption = client.encryption.ok_or(super::super::INVALID)?;
+    connector::check_size(&encryption.seal(bundle)?)
+}
+
+// Keep rejected snapshots out of the private history as well as the queue.
+// The sibling scratch repository can read the existing parent objects, but
+// writes only into its own object database. Use a fixed relative alternate.
+fn staged_bundle(
+    client: &Client<'_>,
+    repo: &Repository,
+    live: &Files,
+    parents: &[&str],
+) -> Result<(String, Vec<u8>)> {
+    let scratch = Scratch(tempfile::tempdir_in(client.state)?);
+    let mut stage = Repository::new(scratch.path());
+    stage.author = repo.author.clone();
+    stage.init()?;
+    if !parents.is_empty() {
+        fs::write(
+            stage.path.join("objects/info/alternates"),
+            b"../../history.git/objects\n",
+        )?;
+    }
+    let commit = stage.capture(live, parents, client.id)?;
+    let bundle = stage.bundle(&commit, parents.first().copied())?;
+    check_bundle(client, &bundle)?;
+    Ok((commit, bundle))
+}
+
+pub(super) fn check_merge(
+    client: &Client<'_>,
+    repo: &Repository,
+    live: &Files,
+    commit: &str,
+    tip: &str,
+) -> Result<()> {
+    staged_bundle(client, repo, live, &[tip, commit]).map(drop)
 }
 
 impl Snapshot {
@@ -45,8 +91,12 @@ impl Snapshot {
 }
 
 impl Profile {
-    fn connector_snapshot(&self, capture: bool) -> Result<Snapshot> {
-        if self.connector.is_none() || self.require_uac || self.remote.is_none() {
+    fn connector_snapshot(&self, capture: bool) -> Result<(Snapshot, bool)> {
+        let connector = self
+            .connector
+            .as_ref()
+            .ok_or(Error::Sync("CONNECTOR_REQUIRED"))?;
+        if self.require_uac || self.remote.is_none() {
             return fail("CONNECTOR_REQUIRED");
         }
         let _lock = self.lock_settings()?;
@@ -61,6 +111,7 @@ impl Profile {
             client.nested_ignore,
         )?;
         let mut current = client.local_journal()?;
+        let mut first_capture = false;
         if capture {
             let path = self.state.join("journal.json");
             let repo_dir = self.state.join("history.git");
@@ -96,8 +147,22 @@ impl Profile {
                     None => !live.is_empty(),
                 };
                 if changed {
-                    let commit =
-                        repo.capture(&live, &last.into_iter().collect::<Vec<_>>(), &self.id)?;
+                    let parents = last.into_iter().collect::<Vec<_>>();
+                    let commit = if connector.has_transfer() {
+                        // Older clients could queue an oversized bundle. Never
+                        // discard that work or keep appending behind it.
+                        let mut previous = journal.base.as_deref();
+                        for item in &journal.pending {
+                            check_bundle(&client, &repo.bundle(&item.commit, previous)?)?;
+                            previous = Some(&item.commit);
+                        }
+                        let (commit, bundle) = staged_bundle(&client, &repo, &live, &parents)?;
+                        repo.import(&bundle, &commit, last, &commit)?;
+                        commit
+                    } else {
+                        repo.capture(&live, &parents, &self.id)?
+                    };
+                    first_capture = journal.pending.is_empty();
                     journal.pending.push(Pending {
                         commit,
                         events: vec![],
@@ -107,21 +172,37 @@ impl Profile {
                 }
             }
         }
-        Ok(Snapshot {
+        let snapshot = Snapshot {
             scope,
             inventory: inventory(&live)?,
             journal: digest(&encode(&current)?),
-        })
+        };
+        Ok((snapshot, first_capture))
     }
 
-    pub(super) fn prepare_connector_snapshot(&self, action: &str) -> Result<Snapshot> {
+    pub(super) fn prepare_connector_snapshot(&self, action: &str) -> Result<(Snapshot, bool)> {
         self.connector_snapshot(matches!(action, "sync" | "push"))
     }
 
     pub(super) fn check_connector_snapshot(&self, expected: &Snapshot) -> Result<()> {
-        if &self.connector_snapshot(false)? != expected {
+        if &self.connector_snapshot(false)?.0 != expected {
             return fail("SOURCE_CHANGED");
         }
         Ok(())
+    }
+
+    // Called before any publication and only for this invocation's first
+    // capture into an empty queue. Keep the pinned private Git copy. If any
+    // input changed while waiting for the provider, keep the queue too.
+    pub(super) fn reject_first_capture(&self, snapshot: &Snapshot) -> Result<()> {
+        let _lock = self.lock_settings()?;
+        let client = self.client_for(&self.state);
+        let mut journal = client.local_journal()?.ok_or(super::super::INVALID)?;
+        if journal.pending.len() != 1 || digest(&encode(&journal)?) != snapshot.journal {
+            return fail("SOURCE_CHANGED");
+        }
+        snapshot.check_source(self)?;
+        journal.pending.pop();
+        journal.record(&self.state.join("journal.json"))
     }
 }

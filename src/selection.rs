@@ -444,11 +444,20 @@ fn discover(
     Ok(files)
 }
 
+// Both classic and post-quantum age identities share this private prefix.
+const KEY_MARKERS: [&[u8]; 2] = [b"PRIVATE KEY-----", b"AGE-SECRET-KEY-"];
+
+pub(super) fn contains_private_key_marker(bytes: &[u8]) -> bool {
+    KEY_MARKERS
+        .iter()
+        .any(|marker| bytes.windows(marker.len()).any(|part| part == *marker))
+}
+
 fn digest(mut file: File) -> Result<String, Error> {
     let mut hash = Sha256::new();
     let mut buffer = [0; 16384];
     // Carry a partial key header across read boundaries.
-    const MARKER: &[u8] = b"PRIVATE KEY-----";
+    let overlap = KEY_MARKERS.iter().map(|m| m.len() - 1).max().unwrap();
     let mut prefix = 0;
     loop {
         let size = file.read(&mut buffer[prefix..])?;
@@ -456,11 +465,11 @@ fn digest(mut file: File) -> Result<String, Error> {
             break;
         }
         let end = prefix + size;
-        if buffer[..end].windows(MARKER.len()).any(|s| s == MARKER) {
+        if contains_private_key_marker(&buffer[..end]) {
             return Err(Error::SensitiveFile);
         }
         hash.update(&buffer[prefix..end]);
-        prefix = end.min(MARKER.len() - 1);
+        prefix = end.min(overlap);
         buffer.copy_within(end - prefix..end, 0);
     }
     Ok(hex_digest(hash))

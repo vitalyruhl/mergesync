@@ -4,14 +4,21 @@ The package installs `/usr/bin/mergesync` and an inactive copy of the matching a
 
 ## Optional server and local upgrade test
 
-On the 0.4.0 development branch, a Cargo version such as `0.4.0-dev.3` becomes `0.4.0~0dev.3-1` in Debian. The CLI and MCP binaries still report the Cargo version. Before testing an upgrade, save the old packages and a matched copy of the archive, profile, client state and working files. Test a pending edit on a disposable signed plaintext profile before trying a separate encrypted destination.
+On the 0.4.0 development branch, a Cargo version such as `0.4.0-dev.4` becomes `0.4.0~0dev.4-1` in Debian. The CLI and MCP binaries still report the Cargo version. Before testing an upgrade, save the old packages and a matched copy of the archive, profile, client state and working files. Test a pending edit on a disposable signed plaintext profile before trying a separate encrypted destination.
 
-For development sources with the [MCP feature](../../docs/mcp.md), use the commands below as a regular user. Install the build prerequisites below plus `apt-utils`, `gnupg` and `gpgv`. Use a fresh output directory each time. Omit `--with-mcp` to build the CLI package alone. The server package depends on the exact CLI package version.
+For development sources with the [MCP feature](../../docs/mcp.md), run these commands from the repository root as a regular user. Install the build prerequisites below plus `apt-utils`, `gnupg` and `gpgv`. Omit `--with-mcp` to build the CLI package alone. The server package depends on the exact CLI package version.
+
+Verify that `HEAD` is the reviewed commit and inspect its tracked documentation before building. The builder copies the entire `docs/` directory, including hidden, untracked and ignored files present in the source directory. Use a fresh export of the reviewed commit so only tracked files enter the build. Keep the output separate.
 
 ```bash
+set -euo pipefail
+commit=$(git rev-parse --verify HEAD)
+git ls-tree -r --name-only "$commit" -- docs/
+src=$(mktemp -d)
 out=$(mktemp -d)
-bash packaging/debian/build.sh "$PWD" "$out" --with-mcp
-bash packaging/debian/test-repository.sh "$out/repo" "$out"/*.deb
+git archive "$commit" | tar -xf - -C "$src"
+bash "$src/packaging/debian/build.sh" "$src" "$out" --with-mcp
+bash "$src/packaging/debian/test-repository.sh" "$out/repo" "$out"/*.deb
 ```
 
 The second script signs a flat repository with a disposable one-day key, verifies both signatures and removes the private key on exit. Use it only for isolated tests. Compare the printed SHA-256 values with your local copies before use. The signatures cover the APT archive metadata. Project snapshots use [separate signing keys](../../docs/workflows/signed.md). The smoke test uses Python 3 to exchange public keys directly between two disposable local clients.
@@ -54,7 +61,9 @@ python3 -IB packaging/debian/test_apt_release.py
 bash packaging/debian/test-signing.sh
 ```
 
-For an end-to-end local test, use a fresh directory without spaces and both packages built with `--with-mcp`. Set `out` to their directory. The test uses an isolated APT source and package lists without installing anything.
+The end-to-end test below requires both amd64 packages from a stable `vMAJOR.MINOR.PATCH` tag. The release indexer rejects development, beta and release candidate versions. For prereleases, use [the disposable repository test](#optional-server-and-local-upgrade-test) with `test-repository.sh`.
+
+Build the stable pair with `--with-mcp` and set `out` to their directory. Use a fresh directory without spaces. The test uses an isolated APT source and package lists without installing anything.
 
 ```bash
 set -euo pipefail

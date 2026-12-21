@@ -44,7 +44,7 @@ Use a fresh disposable target for destructive recovery scenarios. Never run thes
 
 Version 0.3.0 supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md). From 0.4.0-dev.1 the build also includes the [age library](https://docs.rs/age/0.13.0/age/) for [optional archive encryption](workflows/encrypted.md). No external age executable is needed. Run `cargo test --locked --all-features --test project_config encryption::` for the focused CLI and MCP checks.
 
-For 0.4.0-dev.3, run these additional tests with Git available and a local temporary directory that permits links. The local SFTP rehearsal in `tests/storage/connector_sftp.md` requires an existing OpenSSH SFTP server executable. It uses process pipes and disposable directories.
+For 0.4.0-dev.4, run these additional tests with Git available and a local temporary directory that permits links. The local SFTP rehearsal in `tests/storage/connector_sftp.md` requires an existing OpenSSH SFTP server executable. It uses process pipes and disposable directories.
 
 ```sh
 cargo test --locked --all-features --test project_config protection::

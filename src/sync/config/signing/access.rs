@@ -207,7 +207,7 @@ impl Profile {
         if selected.selection != crate::Selection::Ready {
             return fail("SELECTION_REQUIRED");
         }
-        if client.execute(Action::Status)?.local_changed {
+        if client.execute_configured(Action::Status)?.local_changed {
             return fail("LOCAL_CHANGES");
         }
         let mut allowed = Vec::<String>::new();

@@ -7,7 +7,7 @@ Git is required on each client. No dedicated sync server or cloud account is req
 ## Identify the build
 
 - [Stable v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) — Windows x64 and Ubuntu 24.04 AMD64. New configured archives default to `SIGNED_PLAINTEXT`. Explicit `UNSIGNED_PLAINTEXT` is available. Existing profiles keep their mode. macOS is unverified.
-- [This branch](Versions.md) — **0.4.0-dev.3, unreleased.** Adds selection coverage, experimental `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` file archives, protection changes and external connectors. Version 0.3.0 and older clients cannot read encrypted archives.
+- [This branch](Versions.md) — **0.4.0-dev.4, unreleased.** Adds selection coverage, experimental `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` file archives, protection changes and external connectors. Version 0.3.0 and older clients cannot read encrypted archives.
 - [Installation](docs/installation.md) — Compare `mergesync --version`, `mergesync-mcp --version` and the running server's `serverInfo.version` when using MCP. Stop on mismatch. Use matching clients for a rehearsal on disposable data.
 
 ## Before transferring

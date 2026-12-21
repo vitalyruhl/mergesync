@@ -128,7 +128,7 @@ fn validate_text(text: &str) -> Result<()> {
     if text.len() > NOTE_LIMIT {
         return Err(LIMIT);
     }
-    if text.contains('\0') || text.contains("PRIVATE KEY-----") {
+    if text.contains('\0') || selection::contains_private_key_marker(text.as_bytes()) {
         return Err(Error::SensitiveFile);
     }
     Ok(())

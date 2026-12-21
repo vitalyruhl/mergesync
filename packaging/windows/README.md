@@ -45,7 +45,9 @@ $zip = Join-Path $first $name
 
 The ZIP uses sorted names, fixed timestamps, fixed file modes and a fixed compression level. Repeatability assumes identical input bytes and the same Python and zlib versions. A comparison of two assemblies does not establish that independent Rust builds are reproducible.
 
-The file list preserves the [portable installation layout](../../docs/installation.md#windows). The root contains `mergesync.exe` and the inactive `mergesync-approval.exe`. Only `optional/` contains the alias and MCP server. The package includes the project license, public guides and artwork, selection defaults, and dependency notices under `licenses/`. Review the explicit public file list when adding a guide or asset. Automated checks reject unexpected entries, name collisions, missing notices, common local path patterns and recognizable private key material. Inspect the artifact and retain the corresponding source and build evidence separately before authorizing any distribution.
+The file list preserves the [portable installation layout](../../docs/installation.md#windows). The root contains `mergesync.exe` and the inactive `mergesync-approval.exe`. Only `optional/` contains the alias and MCP server. The package includes the project license, public guides and artwork, selection defaults, and dependency notices under `licenses/`. Review the explicit public file list when adding a guide or asset.
+
+During assembly, [the notice collector](../notices.py) walks the locked native Cargo dependency graph. For each external dependency it copies matching notice files from the crate or uses reviewed fallback texts with pinned checksums. Assembly fails if neither source provides notices. Inspect the artifact and retain the corresponding source and build evidence separately before authorizing any distribution.
 
 ## Run offline checks
 
@@ -55,7 +57,9 @@ For these locally built ZIPs, use the digest from the assembly step. For any rec
 python -IB packaging/windows/smoke.py $zip --sha256 $digest
 ```
 
-The smoke check verifies the entire ZIP before extraction, rechecks PE roles and versions and runs the CLI, optional alias and a read-only MCP session. A standalone command directory and an occupied alias name exercise command resolution. The child PATH omits Rust and the optional programs. A new signed encrypted fixture publishes and recovers a revision, including a check that a temporary file remains excluded.
+Before extraction, the smoke check verifies the ZIP digest and validates the package entries. Both assembly and smoke checks reject unexpected entries, name collisions, common local path patterns and recognizable private key material. The smoke check requires at least one notice and validates the names and text of the notices present. It does not reconstruct the Cargo graph or verify that every dependency has a notice.
+
+After extraction, the smoke check verifies PE roles and versions and runs the CLI, optional alias and a read-only MCP session. A standalone command directory and an occupied alias name exercise command resolution. The child PATH omits Rust and the optional programs. A new signed encrypted fixture publishes and recovers a revision, including a check that a temporary file remains excluded.
 
 For the upgrade rehearsal, supply the original v0.3.0 Windows x64 ZIP and its independently verified digest.
 
@@ -63,4 +67,4 @@ For the upgrade rehearsal, supply the original v0.3.0 Windows x64 ZIP and its in
 python -IB packaging/windows/smoke.py $zip --sha256 $digest --previous-zip $previousZip --previous-sha256 $previousDigest
 ```
 
-The older CLI creates a new signed plaintext archive and leaves an unpublished local edit. The candidate must preserve the project, profile, signing checkpoint, trust, local diff and archive bytes during inspection. The newer CLI then publishes revision 2 and recovers the original revision 1 in a separate directory. All working files, keys and archives belong to the temporary test. The rehearsal provides no evidence about installed services, protected profiles or remote providers.
+The older CLI creates a new signed plaintext archive and leaves an unpublished local edit. The candidate must preserve the project, profile, signing checkpoint, trust, local diff and archive bytes during inspection. The newer CLI then publishes revision 2 and recovers the original revision 1 in a separate directory. A separate disposable migration checks that 0.3.0 rejects a plaintext successor without modifying the archive or files. All working files, keys and archives belong to the temporary test. The rehearsal provides no evidence about installed services, protected profiles or remote providers.

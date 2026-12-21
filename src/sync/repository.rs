@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use super::config::Identity;
 
-// Git creates read-only pack files on Windows. The standard TempDir drop
+// Git creates read-only loose and packed objects on Windows. TempDir drop
 // otherwise leaves private snapshot data behind, including on early errors.
 pub(super) struct Scratch(pub tempfile::TempDir);
 
@@ -20,22 +20,62 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         use crate::selection::{clear_scratch_readonly, project_directory};
-        let pack = self.path().join("objects/pack");
-        if project_directory(&pack).is_err() {
+        let objects = self.path().join("objects");
+        if project_directory(&objects).is_err() {
             return;
         }
-        if let Ok(files) = std::fs::read_dir(pack) {
+        let Ok(dirs) = std::fs::read_dir(objects) else {
+            return;
+        };
+        let hex = |name: &std::ffi::OsStr, len| {
+            name.len() == len && name.as_encoded_bytes().iter().all(u8::is_ascii_hexdigit)
+        };
+        for dir in dirs.flatten() {
+            let packed = dir.file_name() == "pack";
+            if (!packed && !hex(&dir.file_name(), 2)) || project_directory(&dir.path()).is_err() {
+                continue;
+            }
+            let Ok(files) = std::fs::read_dir(dir.path()) else {
+                continue;
+            };
             for entry in files.flatten() {
                 let path = entry.path();
-                if matches!(
-                    path.extension().and_then(|s| s.to_str()),
-                    Some("idx" | "pack" | "rev")
-                ) {
+                let object = if packed {
+                    matches!(
+                        path.extension().and_then(|s| s.to_str()),
+                        Some("idx" | "pack" | "rev")
+                    )
+                } else {
+                    hex(&entry.file_name(), 38)
+                };
+                if object {
                     let _ = clear_scratch_readonly(&path);
                 }
             }
         }
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn scratch_cleanup_preserves_attributes_of_linked_files() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let other = root.path().join("unrelated");
+    fs::write(&other, "unchanged").unwrap();
+    let scratch = Scratch(tempfile::tempdir_in(root.path()).unwrap());
+    let dir = scratch.path().join("objects/ab");
+    fs::create_dir_all(&dir).unwrap();
+    fs::hard_link(&other, dir.join("1".repeat(38))).unwrap();
+    let writable = fs::metadata(&other).unwrap().permissions();
+    let mut readonly = writable.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&other, readonly).unwrap();
+    drop(scratch);
+    let preserved = fs::metadata(&other).unwrap().permissions().readonly();
+    fs::set_permissions(&other, writable).unwrap();
+    assert!(preserved);
+    assert_eq!(fs::read(other).unwrap(), b"unchanged");
 }
 
 pub(super) struct Repository<'a> {

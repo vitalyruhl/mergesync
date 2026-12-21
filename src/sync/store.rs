@@ -630,6 +630,25 @@ impl Store<'_> {
         item: &mut Revision,
         history: &[Revision],
     ) -> Result<bool> {
+        self.publish_with_signing_state(
+            generation,
+            repo,
+            item,
+            history,
+            repo.path.parent().ok_or(INVALID)?,
+        )
+    }
+
+    // A protection migration publishes from a private scratch repository.
+    // Keep upload receipts beside that repository and keys in the client state.
+    pub(super) fn publish_with_signing_state(
+        &self,
+        generation: &Generation,
+        repo: &Repository,
+        item: &mut Revision,
+        history: &[Revision],
+        signing_state: &Path,
+    ) -> Result<bool> {
         if self.lineage()? != generation.lineage {
             return fail("DIVERGED_HISTORY");
         }
@@ -644,9 +663,10 @@ impl Store<'_> {
             if super::receipt(&current)? != super::receipt(history)? {
                 return Ok(false);
             }
-            policy.sign(repo.path.parent().ok_or(INVALID)?, item, history)?;
+            policy.sign(signing_state, item, history)?;
         }
         let manifest = self.seal(encode(item)?)?;
+        super::config::connector::check_publication(&bytes, &manifest)?;
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
         if !save_inner(&path, &bytes, false, owner)? && read(&path)? != bytes {
             return Err(INVALID);
