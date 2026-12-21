@@ -1,7 +1,7 @@
 [package]
 name = "mergesync"
 default-run = "mergesync"
-version = "0.3.0"
+version = "1.0.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Versioned synchronization of selected files through trusted storage"
@@ -25,6 +25,7 @@ required-features = ["short-alias"]
 winresource = { version = "0.1.34", default-features = false }
 
 [dependencies]
+age = { version = "0.13.0", default-features = false }
 ed25519-dalek = "3.0.0"
 getrandom = "0.4"
 zeroize = "1.9"

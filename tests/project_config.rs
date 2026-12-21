@@ -10,6 +10,8 @@ use tempfile::{TempDir, tempdir};
 mod clean;
 #[path = "project_config/deletion.rs"]
 mod deletion;
+#[path = "project_config/encryption.rs"]
+mod encryption;
 #[path = "project_config/history.rs"]
 mod history;
 #[path = "project_config/identity.rs"]
@@ -26,6 +28,8 @@ mod mcp;
 mod migrate;
 #[path = "project_config/onboarding.rs"]
 mod onboarding;
+#[path = "project_config/protection.rs"]
+mod protection;
 #[path = "project_config/reseed.rs"]
 mod reseed;
 #[path = "project_config/saves.rs"]

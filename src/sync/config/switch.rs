@@ -152,6 +152,7 @@ impl Profile {
             let store = Store {
                 path,
                 id: &self.id,
+                encryption: None,
                 signing: None,
             };
             let (generation, history) = store.timeline(&journal.scope)?;

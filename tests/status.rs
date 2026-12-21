@@ -281,6 +281,34 @@ fn rejects_aliases_to_unapproved_files_and_policies() {
 }
 
 #[test]
+fn age_identity_suffix_is_sensitive_even_with_unrecognized_content() {
+    let tmp = fixture();
+    put(tmp.path(), ".syncignore", "*.tmp\n");
+    for name in ["identity.agekey", "BACKUP.AgeKey"] {
+        let path = format!(".Plan/{name}");
+        put(tmp.path(), &path, "opaque");
+        let out = run(tmp.path(), "--json", &[".Plan"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stderr, b"mergesync: SENSITIVE_FILE\n");
+        assert!(out.stdout.is_empty());
+        fs::remove_file(tmp.path().join(path)).unwrap();
+    }
+}
+
+#[test]
+fn age_identity_markers_split_across_reads_fail_closed() {
+    let tmp = fixture();
+    for marker in ["AGE-SECRET-KEY-1", "AGE-SECRET-KEY-PQ-1"] {
+        let data = format!("{}{}SYNTHETIC", "a".repeat(16384 - 7), marker);
+        put(tmp.path(), ".Plan/chunk.md", &data);
+        let out = run(tmp.path(), "--json", &[".Plan"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.stderr, b"mergesync: SENSITIVE_FILE\n");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn rejects_key_markers_split_across_reads() {
     let tmp = fixture();
     let data = format!("{}-----BEGIN OPENSSH PRIVATE KEY-----", "a".repeat(16360));

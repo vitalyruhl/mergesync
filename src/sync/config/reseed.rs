@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 fn baseline(item: &Revision, generation: Generation) -> Result<Journal> {
     Ok(Journal {
+        unsigned_origin: None,
         generation,
         project: item.project.clone(),
         scope: item.scope.clone(),
@@ -93,6 +94,7 @@ impl Profile {
         let archive = path.join("seed");
         fs::create_dir(&archive)?;
         let store = Store {
+            encryption: None,
             signing: None,
             path: &archive,
             id: &self.id,
@@ -103,6 +105,7 @@ impl Profile {
         };
         store.initialize(generation.lineage.clone())?;
         let mut item = Revision {
+            original: None,
             proof: None,
             schema: 2,
             captured_at: None,
@@ -170,8 +173,14 @@ impl Profile {
         let mut next = original.with_target(name, &dst)?;
         let state_name = format!("seed-{}", &token[..16]);
         next.state = original.state.join(&state_name);
-        if active && next != *self {
-            return fail("PROFILE_CHANGED");
+        if active {
+            // Check the binding before using the recovered state path. The
+            // checkpoint itself must match the validated seed below.
+            let mut bound = self.clone();
+            bound.unsigned_origin.clone_from(&original.unsigned_origin);
+            if next != bound {
+                return fail("PROFILE_CHANGED");
+            }
         }
         let lineage = digest(token.as_bytes());
         let mut report = review["report"].clone();
@@ -202,6 +211,7 @@ impl Profile {
         let seed = next.state.join("seed");
         let scope = review["report"]["scope"].as_str().ok_or(INVALID)?;
         let archive = Store {
+            encryption: None,
             signing: None,
             path: &seed,
             id: &self.id,
@@ -213,14 +223,22 @@ impl Profile {
         let [item] = history.as_slice() else {
             return Err(INVALID);
         };
+        let initial = baseline(item, generation.clone())?;
         if generation.slot != 0
             || generation.lineage.as_ref() != Some(&lineage)
-            || read(&next.state.join("journal.json"))?
-                != encode(&baseline(item, generation.clone())?)?
+            || read(&next.state.join("journal.json"))? != encode(&initial)?
             || Repository::new(&next.state.join("history.git")).load(&item.commit, &self.id)?
                 != live
         {
             return fail("TARGET_CHANGED");
+        }
+        // The retired profile retains its imported prefix in the review.
+        // Anchor its successor to the verified first revision of this lineage.
+        if original.unsigned_origin.is_some() {
+            next.unsigned_origin = Some((initial.applied, initial.receipt));
+        }
+        if active && next.unsigned_origin != self.unsigned_origin {
+            return fail("PROFILE_CHANGED");
         }
         if !active {
             self.verify_restore(&seed, &archive, &live)?;
@@ -242,6 +260,7 @@ impl Profile {
             copy_objects(&seed, &dst, &archive.objects)?;
         }
         let copied = Store {
+            encryption: None,
             signing: None,
             path: &dst,
             id: &self.id,

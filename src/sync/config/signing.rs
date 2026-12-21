@@ -5,7 +5,7 @@ use crate::{
         device_key, new_device_key,
         snapshot::{decode, hex},
     },
-    sync::{MODE, Revision, encode, receipt},
+    sync::{Revision, encode, protection_mode, receipt},
 };
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use serde_json::{Value, json};
@@ -14,13 +14,12 @@ mod access;
 
 const BAD: Error = Error::Sync("INVALID_SIGNING_POLICY");
 const INVALID: Error = Error::Sync("INVALID_SIGNATURE");
-const SIGNED: &str = "SIGNED_PLAINTEXT";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     pub(crate) archive: String,
-    pub(super) public_key: String,
+    pub(in crate::sync) public_key: String,
     trusted: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     write_limits: std::collections::BTreeMap<String, Vec<String>>,
@@ -59,6 +58,54 @@ fn message(item: &Revision) -> Result<Vec<u8>> {
 }
 
 impl Policy {
+    // A preserved publisher statement proves who signed those bytes. The
+    // reviewed source checkpoint is still required to establish prior trust.
+    pub(in crate::sync) fn verify_originals(
+        mut item: &Revision,
+        mut previous: Option<&Revision>,
+    ) -> Result<()> {
+        while let Some(original) = item.original.as_deref() {
+            previous = previous.and_then(|p| p.original.as_deref());
+            let signed = original.proof.is_some();
+            if original.revision != item.revision
+                || original.project != item.project
+                || original.previous != item.previous
+                || original.commit != item.commit
+                || original.source != item.source
+                || original.events != item.events
+                || original
+                    .captured_at
+                    .is_some_and(|t| Some(t) != item.captured_at)
+                || original.revision > 1 && previous.is_none()
+                || previous
+                    .is_some_and(|p| p.scope != original.scope || p.proof.is_some() && !signed)
+                || !matches!(
+                    (original.schema, original.captured_at, original.published_at),
+                    (1, None, None) | (2 | 3, Some(_), Some(_))
+                )
+                || signed != (original.schema == 3)
+                || original.mode != protection_mode(signed, false)
+                    && original.mode != protection_mode(signed, true)
+                || decode::<32>(&original.bundle_sha256).is_err()
+                || decode::<32>(&original.scope).is_err()
+            {
+                return Err(INVALID);
+            }
+            if let Some(proof) = &original.proof {
+                if decode::<32>(&proof.archive).is_err()
+                    || proof.predecessor != predecessor(previous)?
+                    || previous
+                        .and_then(|p| p.proof.as_ref())
+                        .is_some_and(|p| p.archive != proof.archive)
+                {
+                    return Err(INVALID);
+                }
+                proof.verify(original)?;
+            }
+            item = original;
+        }
+        Ok(())
+    }
     pub(super) fn checkpoint(
         archive: String,
         pinned: usize,
@@ -78,7 +125,7 @@ impl Policy {
         policy.validate()?;
         Ok(policy)
     }
-    fn create(state: &Path, legacy: usize, head: String) -> Result<Self> {
+    pub(super) fn create(state: &Path, legacy: usize, head: String) -> Result<Self> {
         let public_key = new_device_key(state)?;
         Ok(Self {
             archive: digest(&encode(&("mergesync/archive/1", &public_key, &head))?),
@@ -126,11 +173,7 @@ impl Policy {
             if i >= self.pinned && !self.trusted.contains(&proof.signer) {
                 return fail("UNTRUSTED_SIGNER");
             }
-            let signature =
-                Signature::from_bytes(&decode::<64>(&proof.signature).map_err(|_| INVALID)?);
-            public(&proof.signer)?
-                .verify_strict(&message(item)?, &signature)
-                .map_err(|_| INVALID)?;
+            proof.verify(item)?;
         }
         Ok(())
     }
@@ -146,7 +189,6 @@ impl Policy {
         }
         let key = device_key(state, &self.public_key)?;
         item.schema = 3;
-        item.mode = SIGNED.into();
         item.proof = Some(Proof {
             archive: self.archive.clone(),
             signer: self.public_key.clone(),
@@ -159,18 +201,35 @@ impl Policy {
     }
 }
 
+impl Proof {
+    fn verify(&self, item: &Revision) -> Result<()> {
+        let signature = Signature::from_bytes(&decode::<64>(&self.signature).map_err(|_| INVALID)?);
+        public(&self.signer)?
+            .verify_strict(&message(item)?, &signature)
+            .map_err(|_| INVALID)
+    }
+}
+
 impl Profile {
     pub fn mode(&self) -> &'static str {
-        if self.signing.is_some() { SIGNED } else { MODE }
+        protection_mode(self.signing.is_some(), self.encryption.is_some())
     }
     pub(super) fn require_unsigned(&self) -> Result<()> {
+        self.require_connector()?;
+        if self.encryption.is_some() {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
+        self.require_no_signer()
+    }
+    pub(super) fn require_no_signer(&self) -> Result<()> {
         if self.signing.is_some() {
             return fail("SIGNED_OPERATION_UNSUPPORTED");
         }
         Ok(())
     }
     fn require_fresh(&self) -> Result<()> {
-        self.require_unsigned()?;
+        self.check_encryption_setup()?;
+        self.require_no_signer()?;
         if self.remote.is_some() || self.state.join("journal.json").try_exists()? {
             return fail("FRESH_PROFILE_REQUIRED");
         }
@@ -190,6 +249,7 @@ impl Profile {
         }
         self.signing = Some(Policy::create(&self.state, 0, receipt(&[])?)?);
         let store = Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: target,
             id: &self.id,
@@ -207,6 +267,7 @@ impl Profile {
         Store {
             path: client.target,
             id: client.id,
+            encryption: client.encryption,
             signing: client.signing,
         }
         .verify(&generation, &history)?;
@@ -227,6 +288,9 @@ impl Profile {
         data
     }
     fn enable_signing(&mut self, expected: &str) -> Result<Value> {
+        if self.encryption.is_some() {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
         // Persist the key and anchor before replacing the shared marker. A
         // failed second write leaves ordinary transfers blocked. Only a retry
         // for the original checkpoint may finish this local transition.
@@ -268,6 +332,7 @@ impl Profile {
             return fail("SIGNING_CHECKPOINT_MISMATCH");
         }
         Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,
@@ -278,10 +343,14 @@ impl Profile {
         }
         Ok(self.signing_report(n, &head))
     }
+    pub fn signing_status(&self) -> Result<Value> {
+        let (n, head) = self.verified_receipt()?;
+        Ok(self.signing_report(n, &head))
+    }
+
     pub fn signing_command(&mut self, args: &[&str]) -> Result<Value> {
         if let ["status"] = args {
-            let (n, head) = self.verified_receipt()?;
-            return Ok(self.signing_report(n, &head));
+            return self.signing_status();
         }
         let _lock = self.lock_settings()?;
         if self.require_uac {
@@ -296,7 +365,10 @@ impl Profile {
                 decode::<32>(head).map_err(|_| BAD)?;
                 let pinned = n.parse().map_err(|_| BAD)?;
                 let legacy = args.get(5).unwrap_or(&"0").parse().map_err(|_| BAD)?;
-                if legacy > pinned || (pinned == 0 && *head != receipt(&[])?) {
+                if legacy > pinned
+                    || (legacy != 0 && self.encryption.is_some())
+                    || (pinned == 0 && *head != receipt(&[])?)
+                {
                     return Err(BAD);
                 }
                 let own = new_device_key(&self.state)?;

@@ -1,12 +1,16 @@
 //! Offline review of an existing selection. Never follow a link from document text.
+#[path = "coverage.rs"]
+mod coverage;
 use super::{Profile, Result, fail};
-use crate::{Selection, selection, sync::digest};
+use crate::{
+    Selection,
+    selection::{self, Inventory, Reference},
+    sync::digest,
+};
+use chrono::NaiveDate;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::Read,
-};
+use std::{collections::BTreeMap, io::Read};
 
 #[derive(Clone, Copy, Serialize)]
 struct Site<'a> {
@@ -14,30 +18,103 @@ struct Site<'a> {
     line: usize,
 }
 
+#[derive(Default, Serialize)]
+struct References {
+    selected: usize,
+    outside_selection: usize,
+    missing: usize,
+    unverifiable: usize,
+}
+
+#[derive(Default, Serialize)]
+struct Completed {
+    by_date: BTreeMap<NaiveDate, usize>,
+    undated: usize,
+}
+
+// A date mentioned on the task line is a grouping hint, never a proof of
+// completion time. Keep invalid dates, ranges and ambiguous lines separate.
+fn task_date(task: &str) -> Option<NaiveDate> {
+    let mut tokens = task
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|s| s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-');
+    let date = tokens.next()?.parse().ok()?;
+    tokens.next().is_none().then_some(date)
+}
+
+// Surface review locations only. A product version in a document might refer
+// to another project, a past release or an intentionally pinned installation.
+fn claim(line: &str) -> Option<&'static str> {
+    let line = line.to_ascii_lowercase();
+    let current = line
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            matches!(
+                word,
+                "current" | "currently" | "latest" | "installed" | "running" | "version"
+            )
+        });
+    if current
+        && line
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+            .any(|word| {
+                let token = word.trim_end_matches('.');
+                let mut parts = token.strip_prefix('v').unwrap_or(token).split('.');
+                let first = parts.next().unwrap_or("");
+                let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+                (first == "dev" || number(first))
+                    && parts.next().is_some_and(number)
+                    && parts.all(number)
+            })
+    {
+        return Some("stale_version_candidate");
+    }
+    [
+        "no release",
+        "not released",
+        "not yet released",
+        "unreleased",
+        "no rollout",
+        "no vm rollout",
+        "not rolled out",
+        "no deployment",
+        "not deployed",
+    ]
+    .iter()
+    .any(|phrase| line.contains(phrase))
+    .then_some("stale_status_candidate")
+}
+
 #[derive(Default)]
 struct Report<'a> {
     entries: Vec<Value>,
     bytes: usize,
     truncated: bool,
+    references: References,
+    completed: Completed,
     tasks: BTreeMap<String, Site<'a>>,
     facts: BTreeMap<(String, String), (String, Site<'a>)>,
 }
 
 impl<'a> Report<'a> {
-    fn flag(&mut self, kind: &str, site: Site, related: Option<Site>) {
+    fn flag(&mut self, kind: &str, site: Site, related: Option<Site>) -> bool {
+        self.add(json!({"kind":kind,"source":site,"related":related}))
+    }
+
+    fn add(&mut self, entry: Value) -> bool {
         if self.truncated {
-            return;
+            return false;
         }
-        let entry = json!({"kind":kind,"source":site,"related":related});
         self.bytes += entry.to_string().len();
         if self.entries.len() >= 100 || self.bytes > 18 * 1024 {
             self.truncated = true;
         } else {
             self.entries.push(entry);
         }
+        !self.truncated
     }
 
-    fn markdown(&mut self, file: &'a str, text: &str, paths: &BTreeSet<&str>) {
+    fn markdown(&mut self, file: &'a str, text: &str, inventory: &Inventory) {
         self.front_matter(file, text);
         let mut fence = None;
         for (i, line) in text.lines().enumerate() {
@@ -60,12 +137,25 @@ impl<'a> Report<'a> {
                 path: file,
                 line: i + 1,
             };
+            if let Some(kind) = claim(line) {
+                self.flag(kind, site, None);
+            }
             if let Some((checked, task)) = ["- [x] ", "- [X] ", "- [ ] "]
                 .into_iter()
                 .find_map(|p| line.strip_prefix(p).map(|t| (p != "- [ ] ", t)))
             {
                 if checked {
-                    self.flag("task_completed", site, None);
+                    let date = task_date(task);
+                    if !self.add(
+                        json!({"kind":"task_completed","source":site,"related":null,"date":date}),
+                    ) {
+                        break;
+                    }
+                    if let Some(date) = date {
+                        *self.completed.by_date.entry(date).or_default() += 1;
+                    } else {
+                        self.completed.undated += 1;
+                    }
                 }
                 let id = task
                     .trim_start_matches('*')
@@ -88,33 +178,33 @@ impl<'a> Report<'a> {
                 }
             }
             for link in line.split("](").skip(1) {
+                if self.truncated {
+                    break;
+                }
                 let Some((target, _)) = link.split_once(')') else {
                     continue;
                 };
                 let target = target.split('#').next().unwrap_or("");
-                if !target.ends_with(".md")
-                    || target.starts_with('/')
-                    || target.contains([':', '\\', '?', '%', ' '])
-                {
+                if !target.ends_with(".md") || target.contains("://") {
                     continue;
                 }
-                let mut parts: Vec<_> = file.split('/').collect();
-                parts.pop();
-                let mut inside = true;
-                for part in target.split('/') {
-                    match part {
-                        "." | "" => {}
-                        ".." => {
-                            if parts.pop().is_none() {
-                                inside = false;
-                                break;
-                            }
+                match inventory.reference(file, target) {
+                    Reference::Selected => self.references.selected += 1,
+                    Reference::OutsideSelection => {
+                        if self.flag("reference_outside_selection", site, None) {
+                            self.references.outside_selection += 1;
                         }
-                        _ => parts.push(part),
                     }
-                }
-                if inside && !paths.contains(parts.join("/").as_str()) {
-                    self.flag("reference_unresolved", site, None);
+                    Reference::Missing => {
+                        if self.flag("reference_unresolved", site, None) {
+                            self.references.missing += 1;
+                        }
+                    }
+                    Reference::Unverifiable => {
+                        if self.flag("reference_unverifiable", site, None) {
+                            self.references.unverifiable += 1;
+                        }
+                    }
                 }
             }
         }
@@ -175,12 +265,11 @@ impl<'a> Report<'a> {
 
 impl Profile {
     pub fn clean_report(&self, preview: bool) -> Result<Value> {
-        let selected = self.selected_status()?;
+        let (selected, inventory, coverage) = self.review_selection()?;
         if selected.selection != Selection::Ready {
             return fail("SELECTION_REQUIRED");
         }
         let mut report = Report::default();
-        let paths: BTreeSet<_> = selected.files.iter().map(|f| f.path.as_str()).collect();
         let mut hashes = BTreeMap::new();
         let mut skipped = 0;
         let mut budget = 16 * 1024 * 1024;
@@ -217,13 +306,15 @@ impl Profile {
             }
             budget -= bytes.len() as u64;
             if let Ok(text) = std::str::from_utf8(&bytes) {
-                report.markdown(&f.path, text, &paths);
+                report.markdown(&f.path, text, &inventory);
             } else {
                 skipped += 1;
             }
         }
         let mut result = json!({"schema_version":1,"review_only":true,"selected":selected.files.len(),
-            "skipped_markdown":skipped,"truncated":report.truncated,"findings":report.entries});
+            "skipped_markdown":skipped,"truncated":report.truncated || inventory.truncated,
+            "coverage":coverage,"references":report.references,
+            "completed_tasks":report.completed,"findings":report.entries});
         if preview {
             result["fingerprint"] = json!(selected.fingerprint());
             result["proposed_deletions"] = json!([]);

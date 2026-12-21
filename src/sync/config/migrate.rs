@@ -98,6 +98,7 @@ impl Profile {
         expected: &Files,
     ) -> Result<()> {
         let store = Store {
+            encryption: None,
             signing: None,
             path: dir,
             id: &self.id,
@@ -133,6 +134,7 @@ impl Profile {
         let journal = self.clean_journal()?;
         let source = self.client(Some(name))?.target;
         let archive = Store {
+            encryption: None,
             signing: None,
             path: source,
             id: &self.id,
@@ -215,6 +217,7 @@ impl Profile {
             copy_objects(original.client(None)?.target, &dst, &archive.objects)?;
         }
         let copied = Store {
+            encryption: None,
             signing: None,
             path: &dst,
             id: &self.id,

@@ -4,6 +4,39 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
+## 1.0.0
+
+The [Windows ZIP and Ubuntu packages](https://github.com/vitalyruhl/mergesync/releases) include the CLI and an optional matching MCP server. This version brings the 0.4.0 development series and 1.0.0-rc.1 together. [Rehearse the upgrade](docs/installation.md#rehearse-an-upgrade-from-v030) on copies. Encryption, protection changes and external connectors remain experimental.
+
+- **Existing users** can keep their current archive format. Check [coverage](docs/coverage.md) before relying on a backup. A clean sync can still omit files outside the selection.
+- **New encrypted archives** can use independent keys for each device and a separate [offline recovery recipient](docs/workflows/encrypted.md#restore-from-a-saved-identity-file). Verify publisher identity separately. Keep the old archive and matching client state until a fresh reader has recovered the intended history.
+- **External storage** requires a trusted local [connector](docs/connectors.md) for each required role. The packages include no SFTP provider. Keep outbound backups separate from shared destinations.
+
+### 0.4.0-dev.4
+
+- Check selected files for private age identities. Keep all private key material outside the selection.
+- Preserve the verified checkpoint during [protection changes](docs/workflows/protection-changes.md) and recovery. Use the configured profile for diagnostics and access previews.
+- Check outbound backup history and encrypted object sizes. Review the [connector recovery steps](docs/connectors.md#failure-and-recovery) for interrupted transfers and shared restarts.
+- Check a restricted writer's reviewed resolution against the remote version, including changes to read-only files.
+
+### 0.4.0-dev.3
+
+- Check the migrated history against its verified checkpoint and recheck the selected signing identity before completing a protection change.
+- Recheck the profile, selection and captured bytes after interrupted connector operations. Reconcile a lost acknowledgement before applying a reviewed resolution.
+- Verify the signing checkpoint over the configured connection with `connector run signing-status`. Document [shared and project-specific recovery recipients](docs/workflows/encrypted.md#recovery-across-projects).
+- Build Windows and Debian review packages with the same offline dependency notice checks. Rehearse a Windows upgrade using a disposable signed profile.
+
+### 0.4.0-dev.2
+
+- [Change recipients or migrate history](docs/workflows/protection-changes.md) into a separate archive after checking the preview. Keep the original archive. Returning to plaintext requires an extra confirmation.
+- Use [CLI connectors](docs/connectors.md) to request a connection, transfer signed encrypted objects, verify storage and release the job's use of the connection. Shared work and outbound backups use separate destinations.
+- Check [selection coverage](docs/coverage.md) with the CLI or MCP. Clean distinguishes missing, excluded and unverifiable links and highlights potential deletions. The reports are read-only.
+- Incomplete key setup blocks plaintext initialization even after loss of the key directory. A missing identity also blocks offline transfers. Verify preserved publisher statements during history reads.
+
+### 0.4.0-dev.1
+
+[Optional archive encryption](docs/workflows/encrypted.md) for fresh ordinary profiles covers the marker, revision manifests and bundles. Each device can have its own recipient key. Include an independent recovery recipient before the first transfer. Signing remains independent. CLI and MCP report the configured mode. Existing archives and the signed exchange retain their current format. Later development builds added migration, recipient changes and external connection providers.
+
 ## [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)
 
 New configured archives default to signed plaintext. Existing unsigned archives retain their mode. Follow the [upgrade guide](docs/installation.md#upgrade-to-v030) before enabling signing or restricting writers. Signing authenticates publication by a trusted key. It leaves snapshots readable. Team exchange remains experimental pending verification with separate provider accounts.
@@ -86,7 +119,7 @@ Register and manage [recurring local saves](docs/workflows/insecure.md#recurring
 
 ### v0.1.11
 
-Automated [storage tests](tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
+Automated [storage tests](https://github.com/vitalyruhl/mergesync/blob/9cc6b396613cc51a1388e9f13d53761cd111522f/tests/storage/README.md) exercise the CLI and MCP with independent clients. The Linux runner also tests migration interruption, protected switching and recovery over SMB.
 
 ### v0.1.10
 
@@ -102,7 +135,7 @@ The CLI can [switch a clean client to a verified copy](docs/workflows/insecure.m
 
 ### v0.1.5–v0.1.7
 
-The manual [APT archive workflow](packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
+The manual [APT archive workflow](https://github.com/vitalyruhl/mergesync/blob/9cc6b396613cc51a1388e9f13d53761cd111522f/packaging/debian/README.md#archive-signing) separates package builds, index checks and approval for signing. Before signing, the runner verifies that the reconstructed Release file matches the digest shown for review. The workflow has no publication permissions. Project snapshots remain unsigned plaintext.
 
 ### v0.1.4
 
@@ -145,8 +178,9 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 | After v0.1.0 | WinGet submission and catalog installation tests on two computers. Local APT installation tested on Ubuntu 24.04 AMD64. Ubuntu network interruption testing remains open. |
 | v0.2.0 | Add upload recovery, storage changes, local saves, timestamped history and optional MCP inspection. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
-| v0.4.0 | Optional encryption with independent signing and recovery. |
-| v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
-| v1.0.0 | Windows installer with user and machine scope, a choice of installation directory and optional components. Support installation and upgrades without MCP. |
+| 0.4.0 development builds | Optional encryption with independent signing and recovery. |
+| v1.0.0-rc.1 | Test the Windows portable ZIP and Ubuntu packages, upgrade, recovery, rollback and cross-platform interoperability. |
+| v1.0.0 | Distribute the CLI and optional matching MCP server. Keep CLI-only installation and upgrades available. |
+| Future Windows installer | Support user and machine scope, a choice of installation directory and optional components. |
 
 Add a new group when a meaningful capability or compatibility change lands. Keep routine fixes within the relevant range. Record release dates only after publication.

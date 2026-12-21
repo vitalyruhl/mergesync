@@ -7,6 +7,7 @@ if (( EUID == 0 )) || ! { (( $# == 2 )) || [[ $# == 3 && $3 == --with-mcp ]]; };
     exit 2
 fi
 
+collector=$(realpath "$(dirname "$0")/../notices.py")
 source_dir=$(realpath "$1")
 mkdir -p "$2"
 out=$(realpath "$2")
@@ -52,31 +53,7 @@ install -Dm644 config/selection.json "$doc/config/selection.json"
 install -Dm644 .github/CONTRIBUTING.md "$doc/.github/CONTRIBUTING.md"
 
 # Include license texts for the dependencies in this target's build graph.
-cargo tree --locked --edges normal,build --prefix none --format '{p}' > "$work/tree"
-cargo metadata --locked --format-version 1 --filter-platform "$(rustc -vV | sed -n 's/^host: //p')" > "$work/metadata"
-python3 - "$work" "$doc" <<'PY'
-import json
-import re
-import shutil
-import sys
-from pathlib import Path
-
-work, doc = map(Path, sys.argv[1:])
-used = {tuple(line.split()[:2]) for line in (work / "tree").read_text().splitlines()}
-for package in json.loads((work / "metadata").read_text())["packages"]:
-    name, version = package["name"], package["version"]
-    if not package["source"] or (name, f"v{version}") not in used:
-        continue
-    folder = Path(package["manifest_path"]).parent
-    notices = [p for p in folder.iterdir() if p.is_file() and
-               re.match(r"^(LICENSE|COPYING|NOTICE|COPYRIGHT|UNLICENSE)", p.name, re.I)]
-    if not notices:
-        sys.exit(f"Review missing license for {name} {version}")
-    dest = doc / "licenses" / f"{name}-{version}"
-    dest.mkdir(parents=True)
-    for path in notices:
-        shutil.copyfile(path, dest / path.name)
-PY
+python3 -IB "$collector" "$doc/licenses"
 
 # Resolve runtime libraries from both actual binaries on this distribution.
 cd "$work"
@@ -97,7 +74,7 @@ Suggests: sudo, acl
 Homepage: https://github.com/vitalyruhl/mergesync
 Description: Merge selected project files through a trusted shared folder
  MergeSync tracks revisions, combines independent edits and reports conflicts.
- Snapshots use signed or unsigned plaintext. Use only trusted storage.
+ Snapshots support signing and optional client-side encryption.
 EOF
 dpkg-deb --root-owner-group --build "$root" "$out/$name"
 if [[ ${3:-} == --with-mcp ]]; then

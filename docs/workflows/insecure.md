@@ -4,7 +4,7 @@
 
 **Use trusted storage and disposable data.** Storage readers can read every version and a writer can forge history. Keep a separate backup. Protect both the local state and the exchange. Pause other writers to the working files during each transfer.
 
-These examples target v0.3.0 and explicitly opt into unsigned storage. On v0.2.0 omit the `--unsigned` flag. For [signed profiles](signed.md), follow the separate setup and recovery instructions. Switching and reseeding signed targets are unavailable.
+These examples use unsigned plaintext on v0.3.0 and `1.0.0`. On v0.2.0 omit the `--unsigned` flag. For [signed profiles](signed.md), follow the separate setup and recovery instructions. Switching and reseeding signed targets are unavailable.
 
 ## First exchange between two clients
 

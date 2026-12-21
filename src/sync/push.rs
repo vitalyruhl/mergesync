@@ -3,7 +3,7 @@ use super::{Error, Result, fail};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, process::Command};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Event {
     pub remote: String,
     pub reference: String,

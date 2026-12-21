@@ -71,6 +71,9 @@ impl Profile {
     }
 
     pub fn invitation(&self) -> Result<Value> {
+        if self.encryption.is_some() {
+            return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+        }
         if self.signing.is_none() || self.rules.is_some() || self.roots.is_empty() {
             return Err(INVALID);
         }
@@ -164,6 +167,7 @@ impl Profile {
         candidate.prepare_remote("origin", target)?;
         let client = candidate.client(None)?;
         let store = Store {
+            encryption: client.encryption,
             signing: client.signing,
             path: client.target,
             id: client.id,

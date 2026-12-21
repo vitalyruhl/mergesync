@@ -2,40 +2,53 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-The v0.2.0 development candidate passed [Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50301570382), including CLI and MCP history, local saves, isolated SMB interruption and protected access checks. See [v0.2.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0) for release artifacts and upgrade constraints.
+**Version 1.0.0** preserves the signed and unsigned plaintext profiles supported in [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0). Protection changes, encryption and external connectors remain experimental. Version 0.3.0 cannot read encrypted archives or the retained history of a migrated plaintext archive.
 
-The earlier two-client SMB and interactive Windows checks below used development build **0.0.16**. Check [v0.1.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) for the tests run on the release build. Agent tests use synthetic data. HITL means human-in-the-loop acceptance by an operator. A pending or unavailable test leaves that combination unverified.
+## Release verification
 
-| Function or platform | Implementation | Agent verification | HITL |
-| --- | --- | --- | --- |
-| Windows CLI, profiles and file selection | Implemented | Passed locally and on a second Windows client | Existing profile migration and status passed on Windows. File selection pending |
-| Git-inspired syntax and optional `ms` alias | Implemented | Windows build, command collision and long form passed | Pending |
-| Unsigned two-way sync, restore and merge | Implemented | Two Windows clients on SMB passed | Sync and push passed on a protected client. Restore and merge pending |
-| Product Git push, conflicts and retry | Implemented | Disposable Git remotes, reviewed conflicts, locked targets and recovery after process termination passed | Pending |
-| Local restart and shared reset | Implemented | Both clients initiated resets. Empty pull preserved excluded data and Git metadata | Passed on the protected client, including cancellation and restart recovery |
-| Forced peer decisions | Implemented | Pull, sync and push passed across the two SMB clients. Reused and stale tokens rejected | Peer rejected a stale token and accepted the reviewed pull with UAC off. Protected force operations pending |
-| Windows UAC and protected profiles | Experimental | Default off, changed home directory, mismatched paths, forged setting and non-interactive denial tested | Existing profile migration, fresh setup, cancellation, disabling, reactivation and file permissions passed. A different approving account remains untested |
-| Ubuntu CLI without sudo | Implemented | Ubuntu 24.04.5 AMD64 VPS passed local APT install, two-client sync and removal | Pending |
-| Ubuntu protected profiles with sudo | Experimental | Isolated Ubuntu test passed missing helper, denial, scoped passwordless approval, ACL, normal sync, local reset and disable | Interactive password prompt pending |
-| macOS | Portable code may apply. OS approval unsupported | No build or test | No test host available |
-| [Optional MCP](mcp.md) | Available in v0.2.0 | Local CLI and stdio tests on Windows and Ubuntu, two Windows clients over SMB on 0.1.3 | Pending |
-| [Signed two-way sync](workflows/signed.md) | Experimental | [Three-client lab passed](#team-workflow-verification) | Pending |
-| Encryption for ordinary two-way sync | Planned | Pending | Pending |
-| Signed Markdown exchange | Experimental | [Three-client lab passed](#team-workflow-verification) | Combined team workflow pending |
+[Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50849672688) passed for 1.0.0-rc.1. Local [package checks](build.md#verification) used the Windows x64 ZIP and Ubuntu 24.04 AMD64 packages under WSL2. The Windows rehearsal upgraded a signed v0.3.0 profile and rolled back with matching copies. A separate signed encrypted archive made a round trip from Windows to Ubuntu and back with matching file bytes and head. These checks used disposable profiles. They do not establish catalog upgrades or support for a particular storage provider.
 
-## Local v0.3 candidate
+## Development build verification
 
-The local 0.3.0-dev.12 candidate passed 123 default and 139 all-feature tests on each of Windows x64 and Ubuntu 24.04 under WSL. Both systems also passed the two opt-in local storage tests and the CLI/MCP storage lifecycle including conflict recovery and a fresh restore. On Windows, dev.9 verified a new signed snapshot with optional Git labels and rejected a profile once write limits were enabled. The Windows cleanup regression covers temporary Git repositories after accepted and denied restricted changes.
+### 0.4.0-dev.4
 
-The combined team workflow remains **experimental**. The [separate provider account checklist](#team-workflow-verification) is still open. Local tests do not establish provider access controls or replace release CI.
+Local checks used disposable clients on Windows and Ubuntu 24.04 under WSL2.
+
+| Check | Result and scope |
+| --- | --- |
+| [Rust suites](build.md#verification) | Each platform passed 194 default and 214 all-feature tests. These suites overlap. Two additional shared-directory tests passed on local storage on each platform. |
+| Packages | Two Windows ZIP assemblies from the same binaries matched. The extracted ZIP passed CLI, alias, [MCP](mcp.md) and encrypted restore checks. Ubuntu passed checksum and extracted CLI and MCP checks. A local APT rehearsal used a disposable key and rejected tampering. No Ubuntu installation or public repository upgrade was tested in this run. |
+| [Upgrade](installation.md#rehearse-an-upgrade-from-v030) and [rollback](installation.md#roll-back-the-rehearsal) | Windows upgraded a signed v0.3.0 profile and published revision 2. Testers preserved the newer copy and restored the matching v0.3.0 set. They recovered revision 1, trust, file contents and an unpublished edit. The v0.3.0 reader rejected migrated unsigned plaintext history with `INVALID_HISTORY`. |
+| Signed encrypted round trip | Windows published revision 1. A separate Ubuntu identity recovered the binary files and published revision 2. Windows imported the update. The clients agreed on file bytes, signed head and `UP_TO_DATE` status. This test copied archive files between environments and did not exercise a live storage provider. |
+
+### 0.4.0-dev.3
+
+[Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50657335116) passed for the proposed merge of [9cc6b39](https://github.com/vitalyruhl/mergesync/commit/9cc6b396613cc51a1388e9f13d53761cd111522f). The following results cover that development build.
+
+| Check | Result and scope |
+| --- | --- |
+| [Rust suites](build.md#verification) | Windows Server 2025 passed 179 default and 198 all-feature tests. Ubuntu 24.04 passed 180 and 199 respectively. These suites overlap. Two additional shared-directory checks passed on each platform. |
+| Packaged CLI and [MCP](mcp.md) | The extracted Windows x64 ZIP and Ubuntu 24.04 AMD64 packages passed publication, receipt, migration, switching, divergence, conflict recovery and fresh restore with disposable clients. |
+| [Upgrade from v0.3.0](installation.md#rehearse-an-upgrade-from-v030) | Windows preserved a signed first revision and published a second. The ZIP also passed CLI-only use, alias collision, MCP and encrypted restore checks. A separate Ubuntu test upgraded both packages with a pending edit, published revision 2 and preserved the profile, project and archive through removal. It used an isolated `dpkg` root under WSL. |
+| [Rollback](installation.md#roll-back-the-rehearsal) | On separate signed plaintext copies, each client version preserved the first revision and published the pending edit. This exercise used matching archive and client state for each version. |
+| Signed encrypted round trip | Windows published revision 1. Ubuntu restored the binary data, honored an exclusion and published revision 2. Windows recovered the CRLF bytes. Both clients agreed on the signed head with empty queues. This test transferred verified archive copies without concurrent network access. |
+
+## Feature boundaries
+
+| Area | Tested behavior | Limits |
+| --- | --- | --- |
+| [File encryption](workflows/encrypted.md) | CLI and MCP tests exercised `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` alongside the existing `SIGNED_PLAINTEXT` and `UNSIGNED_PLAINTEXT` workflows. Tests covered altered objects, missing keys, offline retries and [independent recovery](workflows/encrypted.md#recovery-across-projects). | Set up keys in the CLI on ordinary profiles. Encrypted archives exclude protected profiles, invitations and the WSL publication bridge. Local data stays readable. Object sizes, counts and timing remain observable. |
+| [Protection changes](workflows/protection-changes.md) | Tests covered recipient replacement, preservation of earlier history, stale previews and retry after interrupted publication. | Use a separate profile and file archive. Preserve the predecessor. Returning to plaintext requires explicit `--dangerous-plaintext` approval, including on retry. |
+| [External connectors](connectors.md) | Tests covered late replies, conflict review, checkpoint verification and refusal of incoming edits on outbound backups. | CLI only. No bundled SFTP client. Maximum 64 MiB per encrypted object. Test each provider separately for permissions, interruptions, quotas and independent restore. |
+| [Selection coverage and Clean](coverage.md) | Local CLI and MCP checks covered omitted files, uninspected directories, deletion warnings and Markdown link findings. | Read-only reports. A clean diff can miss files outside the selection. Review findings before changing any files or policies. |
+
+macOS remains untested. Windows UAC and Ubuntu sudo profile protection remain experimental. A different approving Windows account and interactive sudo authentication still need verification. The [team workflow](#team-workflow-verification) also needs acceptance with separate provider accounts.
 
 ## Signed upgrade verification
 
-In dev.7, a second client with its own legacy profile could still publish an unsigned change after the first client enabled signing. The failure occurred before the first signed revision. Testing only the upgraded profile missed this case.
+In 0.3.0-dev.7, a second device using a legacy profile could publish an unsigned change after the first client enabled signing, before the first signed revision. Testing only the upgraded profile missed this case.
 
-With dev.8, the [coordinated transition](workflows/signed.md#existing-unsigned-archives) replaced the archive marker and preserved the original manifests and bundles. An independent v0.2.0 writer failed before it could append a revision. Tests also covered a stale checkpoint, an interrupted transition, a signed successor and recovery from matched copies. A push without changes left the revision count unchanged.
-
-Windows and Ubuntu 24.04 under WSL each passed 109 default tests, 124 all-feature tests and two additional shared-directory tests. [PR verification](https://github.com/vitalyruhl/mergesync/actions/runs/50526133465) covered Windows Server 2025 and Ubuntu 24.04. These checks cover the development build. Provider-specific team acceptance remains open.
+The [coordinated transition](workflows/signed.md#existing-unsigned-archives) in 0.3.0-dev.8 replaced the archive marker while preserving existing manifests and bundles. An independent v0.2.0 writer could no longer append a revision. [Windows and Ubuntu checks](https://github.com/vitalyruhl/mergesync/actions/runs/50526133465) covered the development build. Rehearse upgrades with a second client and retain matching recovery copies.
 
 ## Team workflow verification
 
@@ -44,11 +57,11 @@ The [team workflow diagram](exchange.md#team-workflow) combines signed project u
 | Scope | Evidence |
 | --- | --- |
 | Signed routes in [0.3.0-dev.4](https://github.com/vitalyruhl/mergesync/commit/0678ca179ec169f1fefbaef5db532917e4b81873) | Passed with synthetic notes on a Windows workstation, a Windows VM and Ubuntu 24.04 under WSL. All six transfer directions matched the expected hashes. CLI and MCP checks covered reader and publisher restrictions. |
-| Signed two-way sync in dev.6 and dev.7 | A Windows workstation, Windows VM and Ubuntu 24.04 under WSL shared a synthetic SMB archive. The clients merged independent edits, required a reviewed conflict resolution and rejected an untrusted replacement key. All three verified revision 8 with dev.7. A fresh client restored identical files after independently pinning the head. |
-| Combined workflow with five local identities in dev.7 | Separate unprivileged Linux identities represented the lead, two readers, an outsider and a member's second device. Filesystem permissions blocked writes to the project share by readers and protected private data. A signed proposal reached the project only after explicit acceptance. Private two-way sync remained separate. |
+| Signed two-way sync in 0.3.0-dev.6 and 0.3.0-dev.7 | A Windows workstation, Windows VM and Ubuntu 24.04 under WSL shared a synthetic SMB archive. The clients merged independent edits, required a reviewed conflict resolution and rejected an untrusted replacement key. All three verified revision 8 with dev.7. A fresh client restored identical files after independently pinning the head. |
+| Combined workflow with five local identities in 0.3.0-dev.7 | Separate unprivileged Linux identities represented the lead, two readers, an outsider and a member's second device. Filesystem permissions blocked writes to the project share by readers and protected private data. A signed proposal reached the project only after explicit acceptance. Private two-way sync remained separate. |
 | Combined workflow with separate accounts and a shared folder provider | **Pending release verification.** Actual provider permissions, delivery behavior and operator acceptance remain unverified. |
 
-Before publishing this variant as tested on `main`, repeat the workflow with the release candidate and disposable notes.
+Repeat this workflow with matching release clients and disposable notes before relying on it.
 
 1. Use distinct accounts. Confirm the member can read project snapshots, cannot write to the project share and cannot access the lead's original workspace.
 2. Publish two revisions. Verify the key and latest head independently. Receive both revisions in order. Check that incomplete delivery and rollback fail, then restore the complete history and retry.
@@ -63,20 +76,9 @@ Starting with development build 0.1.2, a client records the identity and block h
 
 Recovery requires trusted storage and exclusive control of the local state. It checks the project and target, file identity, creation time, lock availability, link count and contents. A partial upload must end on a verified 64 KiB block boundary. An empty file, an unverified tail, missing evidence or unsupported file metadata can leave temporary files behind. Keep client state for retries. Older clients provide no recovery evidence. Never delete files based only on their names or age.
 
-## Ubuntu package verification
+## Earlier platform tests
 
-The first local Debian package, `0.1.0-1`, used the v0.1.0 sources. In an isolated Ubuntu environment, 45 regular tests and two additional storage tests passed. An existing `ms` command and manually provisioned helper survived removal. The native VPS ran the installed CLI without elevated privileges. Both disposable clients reached revision 2 on local storage. The host package inventory matched its original state after removal. WireGuard interruption, public repository upgrades and interactive sudo authentication remain open. A separate development test stopped the Samba endpoint during an upload. After restart the original writer retried successfully, and a fresh client restored identical bytes from revision 2.
+The [v0.2.0 candidate](https://github.com/vitalyruhl/mergesync/actions/runs/50301570382) passed Windows and Ubuntu CI for CLI and MCP history, local saves, isolated SMB interruption and protected access. Earlier [v0.1.0 release notes](https://github.com/vitalyruhl/mergesync/releases/tag/v0.1.0) describe release-specific checks.
 
-## Limits of the Windows run
-
-During joint Windows testing, `require_UAC` was enabled only on the VM. The VM published revision 1 after the reset. All 21 files on the receiving PC matched their pre-reset SHA-256 hashes after the forced pull. In an ordinary VM terminal, creating and editing a source file and running `git status` succeeded. Git staging and commits under this configuration remain unverified.
-
-In a separate project, canceling protected initialization left no active profile. After successful setup, canceling deactivation preserved the configuration hash. Approved deactivation created a user profile and left an eight-byte `disabled` marker. Reactivation preserved the new JSON format and restored an administrator-owned configuration with read-only access for the caller.
-
-A separate Windows test stopped the sender after it wrote a temporary SMB upload and before it published the next revision. A second computer restored only the complete first revision. On retry the sender published the interrupted capture as revision 2 and a later edit as revision 3. Restoring revision 2 recovered the earlier edit. The second computer pulled revision 3 and verified the 12 MiB payload by SHA-256. A temporary upload file remained until lab cleanup. The SMB connection stayed active.
-
-On a protected checkout, changing `MERGESYNC_HOME` left protection active. The CLI refused mismatched explicit paths, non-interactive deactivation and a non-interactive forced pull. The protected configuration and its permissions stayed unchanged. A separate disposable checkout passed ordinary Git staging, commit and deletion checks.
-
-The Windows suite passed 45 tests in each build configuration, with and without the optional alias. Two additional tests ran on the SMB target. The two clients and a fresh restore matched four files after a shared restart. A competing reset blocked publication. Review and conflict resolution preserved the outstanding change. Storage tests check competing writers and non-replacing publication. The two-machine run uses an existing authenticated SMB session. An exclusive file lock exercises denial, pending replay and incomplete cleanup. A real network outage, a new credential challenge and authentication denial remain unverified.
-
-For a new platform, record the exact build, OS, filesystem, commands and observed results before changing its status. An implementation alone does not establish support.
+- **Ubuntu.** The `0.1.0-1` Debian package passed installation, a two-client local sync and removal on a native Ubuntu host. A separate lab stopped Samba during upload. After restart the original writer retried successfully and a fresh client restored identical bytes from revision 2.
+- **Windows.** Two clients tested SMB sync, reset, forced decisions and recovery. Interactive checks covered UAC setup, cancellation and reactivation on one client. An interrupted writer left only the complete first revision available to another client. Retry published the interrupted capture and a later edit separately. The SMB session stayed connected. A real network outage and credential failures remain unverified in this setup.

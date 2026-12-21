@@ -102,6 +102,7 @@ impl Client<'_> {
                         self.id,
                     )?;
                     let mut item = Revision {
+                        original: None,
                         proof: None,
                         schema: 2,
                         captured_at: None,

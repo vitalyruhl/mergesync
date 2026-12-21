@@ -57,6 +57,7 @@
     ],
     "suffixes": [
       ".key",
+      ".agekey",
       ".pem",
       ".pfx",
       ".p12",
