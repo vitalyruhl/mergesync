@@ -4,9 +4,9 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
-## Testing the 0.4.0 branch
+## 1.0.0-rc.1
 
-The [published 0.3.0 packages](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) use plaintext archives. To try the experimental 0.4.0 features, [build the branch](docs/build.md) and check the version of every participating client. Start with disposable profiles and an empty destination.
+This first release candidate for 1.0.0 includes the changes from the 0.4.0 development series below. The [published 0.3.0 packages](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) use plaintext archives. To test the candidate, [build the branch](docs/build.md) and check the version of every participating client. Start with disposable profiles and an empty destination.
 
 - **Existing users** can keep their current archive format. Check [coverage](docs/coverage.md) before relying on a backup. A clean sync can still omit files outside the selection.
 - **New encrypted archives** can use independent keys for each device and a separate [offline recovery recipient](docs/workflows/encrypted.md#restore-from-a-saved-identity-file). Verify publisher identity separately. Keep the old archive and matching client state until a fresh reader has recovered the intended history.
@@ -178,8 +178,9 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 | After v0.1.0 | WinGet submission and catalog installation tests on two computers. Local APT installation tested on Ubuntu 24.04 AMD64. Ubuntu network interruption testing remains open. |
 | v0.2.0 | Add upload recovery, storage changes, local saves, timestamped history and optional MCP inspection. Verify CLI and MCP interoperability on SMB and test WinGet and APT upgrades from v0.1.x. Keep CLI-only installations available. |
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
-| v0.4.0 | Optional encryption with independent signing and recovery. |
-| v1.0.0-rc.1 | Remaining commands and tools, additional storage targets and cross-platform acceptance tests. |
-| v1.0.0 | Windows installer with user and machine scope, a choice of installation directory and optional components. Support installation and upgrades without MCP. |
+| 0.4.0 development builds | Optional encryption with independent signing and recovery. |
+| v1.0.0-rc.1 | Test the Windows portable ZIP and Ubuntu packages, upgrade, recovery, rollback and cross-platform interoperability. |
+| v1.0.0 | Publish the verified CLI and optional MCP packages after acceptance. Keep CLI-only installation and upgrades available. |
+| Future Windows installer | Support user and machine scope, a choice of installation directory and optional components. |
 
 Add a new group when a meaningful capability or compatibility change lands. Keep routine fixes within the relevant range. Record release dates only after publication.

@@ -2,7 +2,9 @@
 
 [Overview](../README.md) · [Build from source](build.md) · [First synchronization](workflows/signed.md)
 
-**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)** for the Windows ZIP or Ubuntu packages below. This release supports signed and unsigned plaintext. **0.4.0-dev.4 is unreleased.** Use a separate [source build](build.md) for the [upgrade rehearsal](#rehearse-an-upgrade-from-v030).
+**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)** for the Windows ZIP or Ubuntu packages below. This release supports signed and unsigned plaintext.
+
+**Testing the `1.0.0-rc.1` release candidate?** Use a separate [source build](build.md) and follow the [upgrade rehearsal](#rehearse-an-upgrade-from-v030). Keep the stable installation available.
 
 The CLI is portable. Use a local copy of a trusted build for your operating system and architecture. If you have the source tree, follow the [build guide](build.md) first. Git must be available on PATH at runtime. Rust and Cargo are needed only on the build machine.
 
@@ -14,7 +16,7 @@ Compare the SHA-256 of a transferred binary with a trusted value for the same fi
 
 From the repository root, use `cargo install --path . --locked --bin mergesync`. This selects only the primary command and leaves an existing `ms` untouched. An unqualified Cargo installation may refuse a collision before it filters optional binaries. Keep the existing command and use the explicit `--bin mergesync` form. Never use `--force` to resolve this collision.
 
-The following portable alternatives use a fresh directory. Pick a directory name that matches your build.
+For a candidate rehearsal, use the [Windows](#windows) or [Ubuntu](#portable-build) portable instructions with a fresh directory. This keeps the candidate separate from installed Cargo commands.
 
 ## Upgrade to v0.2.0
 
@@ -35,17 +37,18 @@ For a signed archive, include agents that share a folder across worktrees in the
 
 ## Rehearse an upgrade from v0.3.0
 
-Use disposable projects and separate private [configuration homes](settings.md#keep-a-private-workspace-together). Keep the original installation available. Installing 0.4.0-dev.4 preserves existing protection modes. New configured file archives still default to signed plaintext.
+Use disposable projects and separate private [configuration homes](settings.md#keep-a-private-workspace-together). Upgrading to `1.0.0-rc.1` preserves existing protection modes. New configured file archives still default to signed plaintext.
 
-1. Pause all writers, including agents, and stop MCP servers. Preserve an independent, matching copy of the complete archive and every client's working files, profiles, state and keys. On each v0.3.0 client, record `mergesync status --json`, `mergesync signing status --json` and `mergesync diff --json` privately. Stop on pending transfers, incoming revisions or conflicts. Keep a test edit unpublished to check the local diff survives.
-2. Select the same development build on every test device. Check the resolved executable paths, `mergesync --version`, `mergesync-mcp --version` if used, and the restarted server's [initialization version](mcp.md#start-a-session). Match any separately installed approval helper to the CLI.
+1. Make an unpublished test edit on one v0.3.0 client. Pause all writers, including agents, and stop MCP servers. Preserve an independent, matching copy of the complete archive and every client's working files (including the edit), profiles, state and keys. On each v0.3.0 client, record `mergesync status --json`, `mergesync signing status --json` and `mergesync diff --json` privately. Stop on pending transfers, incoming revisions or conflicts.
+2. Select the same candidate build on every test device. Check the resolved executable paths, `mergesync --version`, `mergesync-mcp --version` if used, and the restarted server's [initialization version](mcp.md#start-a-session). Expect `1.0.0-rc.1` throughout. Match any separately installed approval helper to the CLI.
 3. Repeat the checks from step 1 before writing. Compare project, mode, revision, head and local changes, plus archive ID, trusted keys and permissions for signed profiles. Review [selection coverage](coverage.md) with `mergesync coverage --json`. Stop on any unexpected difference. Verify a fresh restore against the published file inventory before resuming test writers.
+4. On the disposable archive, publish the reviewed test edit. Check the new revision, head and file bytes from a second test client. Keep these newer copies separate during rollback.
 
 To try [encryption](workflows/encrypted.md), use fresh ordinary profiles. To copy an existing history, follow [protection changes](workflows/protection-changes.md). All peers must explicitly join the new archive with compatible clients. Version 0.3.0 cannot read encrypted archives or plaintext successors created by a protection change.
 
 ### Roll back the rehearsal
 
-Pause writers and stop MCP again. Preserve any newer files, queues, profiles, keys and archive separately. Restore the matching v0.3.0 copies and binaries together in isolation. Repeat the version, checkpoint, diff and restore checks. Reconcile newer work with a compatible client before resuming writers on one archive. Never point v0.3.0 at a development profile or a migrated archive, even after [explicitly disabling encryption](workflows/protection-changes.md#publish-and-verify).
+Pause writers and stop MCP again. Preserve any newer files, queues, profiles, keys and archive separately. Restore the matching v0.3.0 copies and binaries together in isolation. Check that the CLI and any restarted MCP server report `0.3.0`. Compare the checkpoint and unpublished edit with the v0.3.0 baseline. Verify a fresh restore of the original published files. Reconcile newer work with a compatible client before resuming writers on one archive. Never point v0.3.0 at a candidate profile or a migrated archive, even after [explicitly disabling encryption](workflows/protection-changes.md#publish-and-verify).
 
 ## Windows
 
@@ -57,18 +60,18 @@ The v0.3.0 ZIP contains four executables. For a user installation, keep the lice
 
 **After changing PATH.** An open terminal or agent can pass its old PATH to a new child process. Restart the parent application and the MCP session. Run `Get-Command mergesync -All` in the new shell and compare the resolved path with the intended installation. Check the [running server version](mcp.md#start-a-session) separately.
 
-For a local source build, run the following from the repository root in PowerShell. Use a fresh directory named for that build.
+For a local `1.0.0-rc.1` source build, run the following from the repository root in PowerShell. Expect `mergesync 1.0.0-rc.1`.
 
 ```powershell
 git --version
 Get-FileHash -Algorithm SHA256 -LiteralPath .\target\release\mergesync.exe
-$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-0.4.0-dev.4'
+$bin = Join-Path $env:LOCALAPPDATA 'MergeSync\bin-1.0.0-rc.1'
 New-Item -ItemType Directory -Path $bin -ErrorAction Stop
 [IO.File]::Copy((Resolve-Path .\target\release\mergesync.exe).Path, (Join-Path $bin 'mergesync.exe'), $false)
 $env:Path = "$bin;$env:Path"
 Get-Command mergesync -All
-mergesync --version
-mergesync --help
+& (Join-Path $bin 'mergesync.exe') --version
+& (Join-Path $bin 'mergesync.exe') --help
 ```
 
 For a portable copy, substitute its local directory for `.\target\release`. Check which program PowerShell resolves before running it. If an alias or another program owns the name, use the full executable path. The Windows build also needs a compatible runtime for its toolchain.
@@ -77,7 +80,7 @@ For a portable copy, substitute its local directory for `.\target\release`. Chec
 
 ### Local Debian package
 
-Tested on Ubuntu 24.04.5 AMD64. Download the [Debian package](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb) and its [SHA-256 checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb.sha256). Run these commands from the directory containing both files. Stop if checksum verification fails. Run the APT command as an administrator, omitting `sudo` if already root. For development builds, use the [Debian packaging guide](https://github.com/vitalyruhl/mergesync/blob/9cc6b396613cc51a1388e9f13d53761cd111522f/packaging/debian/README.md).
+Tested on Ubuntu 24.04.5 AMD64. Download the [Debian package](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb) and its [SHA-256 checksum](https://github.com/vitalyruhl/mergesync/releases/download/v0.3.0/mergesync_0.3.0-1_amd64.deb.sha256). Run these commands from the directory containing both files. Stop if checksum verification fails. Run the APT command as an administrator, omitting `sudo` if already root.
 
 ```sh
 sha256sum --check mergesync_0.3.0-1_amd64.deb.sha256
@@ -98,27 +101,30 @@ Remove the package with `sudo apt remove mergesync`. User profiles, project file
 
 ### Portable build
 
-Build a native Linux executable. From the repository root, use a shell with Git available.
+Build a native Linux executable from the candidate source. From the repository root, use a shell with Git available. Expect `mergesync 1.0.0-rc.1`.
 
 ```sh
 git --version
 sha256sum ./target/release/mergesync
-bin="$HOME/.local/mergesync-0.4.0-dev.4"
+bin="$HOME/.local/mergesync-1.0.0-rc.1"
 mkdir -p "$HOME/.local"
-mkdir "$bin" && cp -n ./target/release/mergesync "$bin/"
-export PATH="$bin:$PATH"
-command -v mergesync
-mergesync --version
-mergesync --help
+if mkdir "$bin" && cp -n ./target/release/mergesync "$bin/"; then
+    export PATH="$bin:$PATH"
+    command -v mergesync
+    "$bin/mergesync" --version
+    "$bin/mergesync" --help
+fi
 ```
 
-Use either the portable build or the system package. Check which executable the shell resolves before starting a sync.
+If the destination exists, choose another fresh directory and repeat the copy. Check which executable the shell resolves before starting a sync.
+
+For a local Debian package rehearsal, follow `packaging/debian/README.md` in the candidate source tree. Expect `1.0.0~rc.1-1` in the package metadata and `1.0.0-rc.1` from both binaries. Use a disposable environment for package upgrades.
 
 ## Planned distribution
 
 Run `winget search --id vitalyruhl.MergeSync --exact --source winget` to check whether the intended version is available. If it is missing, use the direct download above.
 
-Catalog and signed-repository upgrades remain separate verification steps. The CLI is usable on its own. The Windows installer planned for v1.0.0 will let you choose a user or machine installation, change the application directory and omit the MCP server. A CLI-only installation should stay CLI-only during upgrades. The UAC helper is independent of MCP.
+Catalog and signed-repository upgrades remain separate verification steps. The CLI is usable on its own. A Windows installer with user and machine installation options remains planned. This candidate uses the portable ZIP. MCP stays optional. The UAC helper is independent of MCP.
 
 ## Optional protected profiles
 
@@ -127,7 +133,7 @@ The ordinary CLI needs no elevated installation. [OS approval](permissions.md) r
 - Windows uses the system Program Files known folder and the fixed relative path `MergeSync\mergesync-approval.exe`. The helper creates protected per-checkout directories under that same MergeSync directory. Keep normal user access to the install directory read and execute only.
 - On Ubuntu the packaged copy is `/usr/lib/mergesync/mergesync-approval`. To activate it, an administrator must provision a separate root-owned copy at `/usr/local/libexec/mergesync-approval` and a root-owned `/etc/mergesync` directory. The helper uses `/usr/bin/sudo` and `/usr/bin/setfacl` from the `sudo` and `acl` packages. Keep group and other write access disabled on both locations and their ancestors. Review the sudo policy with the administrator. Update the protected copy separately whenever the CLI version changes.
 
-Check the [test matrix](status.md) before relying on this experimental feature. Test approval and cancellation in a disposable checkout first. Encrypted archives and [connectors](connectors.md) require ordinary profiles in 0.4.0-dev.4.
+Check the [test matrix](status.md) before relying on this experimental feature. Test approval and cancellation in a disposable checkout first. Encrypted archives and [connectors](connectors.md) require ordinary profiles in `1.0.0-rc.1`.
 
 ## Before connecting clients
 

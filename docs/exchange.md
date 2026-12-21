@@ -78,7 +78,7 @@ Trust once per reader. For later deliveries add new files, verify again, receive
 
 ## Multiple sources and targets
 
-In 0.3.0-dev.4, use a private local JSON file outside all routes. First create each reader with `trust` and each publisher with `init` as above. Create a separate empty target parent per reader. Include only channels that the current operator should see. Each state, source, transport directory and target must be separate, including across routes. A private ordinary profile can run alongside this setup in a separate directory and server.
+For multiple routes (available since 0.3.0-dev.4), use a private local JSON file outside all routes. First create each reader with `trust` and each publisher with `init` as above. Create a separate empty target parent per reader. Include only channels that the current operator should see. Each state, source, transport directory and target must be separate, including across routes. A private ordinary profile can run alongside this setup in a separate directory and server.
 
 ```json
 {

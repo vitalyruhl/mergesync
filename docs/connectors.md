@@ -2,7 +2,7 @@
 
 [Encrypted archives](workflows/encrypted.md) · [Settings](settings.md) · [Verification](build.md#verification)
 
-**Experimental in 0.4.0-dev.4.** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
+**Experimental in `1.0.0-rc.1` (CLI only).** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
 
 ## Choose a route
 

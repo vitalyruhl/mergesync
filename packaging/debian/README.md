@@ -4,11 +4,18 @@ The package installs `/usr/bin/mergesync` and an inactive copy of the matching a
 
 ## Optional server and local upgrade test
 
-On the 0.4.0 development branch, a Cargo version such as `0.4.0-dev.4` becomes `0.4.0~0dev.4-1` in Debian. The CLI and MCP binaries still report the Cargo version. Before testing an upgrade, save the old packages and a matched copy of the archive, profile, client state and working files. Test a pending edit on a disposable signed plaintext profile before trying a separate encrypted destination.
+For the 1.0.0 rehearsal, use separate builds for the candidate and the final release. The CLI and MCP binaries report their Cargo version. APT uses the Debian version for both packages.
 
-For development sources with the [MCP feature](../../docs/mcp.md), run these commands from the repository root as a regular user. Install the build prerequisites below plus `apt-utils`, `gnupg` and `gpgv`. Omit `--with-mcp` to build the CLI package alone. The server package depends on the exact CLI package version.
+| Source | Cargo version | Debian version | Repository |
+| --- | --- | --- | --- |
+| Reviewed RC1 commit | `1.0.0-rc.1` | `1.0.0~rc.1-1` | Disposable local test only |
+| Approved stable tag `v1.0.0` | `1.0.0` | `1.0.0-1` | Eligible for [archive signing](#archive-signing) after review |
 
-Verify that `HEAD` is the reviewed commit and inspect its tracked documentation before building. The builder copies the entire `docs/` directory, including hidden, untracked and ignored files present in the source directory. Use a fresh export of the reviewed commit so only tracked files enter the build. Keep the output separate.
+Before testing an upgrade, save the old packages and a matched copy of the archive, profile, client state and working files. Test a pending edit on a disposable signed plaintext profile before trying a separate encrypted destination. For a rollback, preserve any new work and restore the matching set together.
+
+Run these commands from the repository root as a regular user. Install the [build prerequisites](#build-from-a-release-tag) plus `apt-utils`, `gnupg` and `gpgv`. Both rehearsals include the [MCP server](../../docs/mcp.md), which depends on the exact CLI package version. For a CLI-only build, omit `--with-mcp` and skip the two-package checks.
+
+For RC1 on amd64, verify that `HEAD` is the reviewed candidate commit and inspect its tracked documentation before building. The builder copies the entire `docs/` directory, including hidden, untracked and ignored files present in the source directory. Use a fresh export of the reviewed commit so only tracked files enter the build. Keep the output separate.
 
 ```bash
 set -euo pipefail
@@ -17,8 +24,20 @@ git ls-tree -r --name-only "$commit" -- docs/
 src=$(mktemp -d)
 out=$(mktemp -d)
 git archive "$commit" | tar -xf - -C "$src"
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$commit")
+export SOURCE_DATE_EPOCH
 bash "$src/packaging/debian/build.sh" "$src" "$out" --with-mcp
-bash "$src/packaging/debian/test-repository.sh" "$out/repo" "$out"/*.deb
+rc='1.0.0~rc.1-1'
+dpkg --compare-versions 0.3.0-1 lt "$rc"
+dpkg --compare-versions "$rc" lt 1.0.0-1
+cli="mergesync_${rc}_amd64.deb"
+mcp="mergesync-mcp_${rc}_amd64.deb"
+(cd "$out" && sha256sum --check "$cli.sha256" "$mcp.sha256")
+for file in "$cli" "$mcp"; do
+    test "$(dpkg-deb -f "$out/$file" Version)" = "$rc"
+done
+dpkg-deb -f "$out/$mcp" Depends | grep -F "mergesync (= $rc)"
+bash "$src/packaging/debian/test-repository.sh" "$out/repo" "$out/$cli" "$out/$mcp"
 ```
 
 The second script signs a flat repository with a disposable one-day key, verifies both signatures and removes the private key on exit. Use it only for isolated tests. Compare the printed SHA-256 values with your local copies before use. The signatures cover the APT archive metadata. Project snapshots use [separate signing keys](../../docs/workflows/signed.md). The smoke test uses Python 3 to exchange public keys directly between two disposable local clients.
@@ -63,20 +82,32 @@ bash packaging/debian/test-signing.sh
 
 The end-to-end test below requires both amd64 packages from a stable `vMAJOR.MINOR.PATCH` tag. The release indexer rejects development, beta and release candidate versions. For prereleases, use [the disposable repository test](#optional-server-and-local-upgrade-test) with `test-repository.sh`.
 
-Build the stable pair with `--with-mcp` and set `out` to their directory. Use a fresh directory without spaces. The test uses an isolated APT source and package lists without installing anything.
+For 1.0.0, wait for the approved stable tag. Set `REVIEWED_SHA` to the independently reviewed 40-character commit that passed the main push checks. From the repository root, export that tag and build both packages again. Never rename a candidate package. Use fresh directories without spaces. The test uses an isolated APT source and package lists without installing anything.
 
 ```bash
 set -euo pipefail
+tag=v1.0.0
+commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+test "$commit" = "${REVIEWED_SHA:?Set the reviewed main commit}"
+src=$(mktemp -d)
+out=$(mktemp -d)
+git archive "$commit" | tar -xf - -C "$src"
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$commit")
+export SOURCE_DATE_EPOCH
+bash "$src/packaging/debian/build.sh" "$src" "$out" --with-mcp
+cli=mergesync_1.0.0-1_amd64.deb
+mcp=mergesync-mcp_1.0.0-1_amd64.deb
+(cd "$out" && sha256sum --check "$cli.sha256" "$mcp.sha256")
+dpkg-deb -f "$out/$mcp" Depends | grep -F 'mergesync (= 1.0.0-1)'
 work=$(mktemp -d)
 mkdir -p "$work/archive/pool"
-cp "$out"/*.deb "$work/archive/pool/"
-version=$(dpkg-deb -f "$out"/mergesync_*.deb Version)
-GITHUB_REF="refs/tags/v${version%-1}" GITHUB_OUTPUT="$work/output" \
-  python3 -I packaging/debian/apt_release.py index "$work/archive"
+cp "$out/$cli" "$out/$mcp" "$work/archive/pool/"
+GITHUB_REF="refs/tags/$tag" GITHUB_OUTPUT="$work/output" \
+  python3 -I "$src/packaging/debian/apt_release.py" index "$work/archive"
 INDEX_MANIFEST=$(sed -n 's/^manifest=//p' "$work/output") \
   RELEASE_SHA256=$(sed -n 's/^digest=//p' "$work/output") \
-  python3 -I packaging/debian/apt_release.py render | cmp - "$work/archive/Release"
-bash packaging/debian/test-signing.sh "$work/archive"
+  python3 -I "$src/packaging/debian/apt_release.py" render | cmp - "$work/archive/Release"
+bash "$src/packaging/debian/test-signing.sh" "$work/archive"
 ```
 
 ### Operator checks before enabling signing

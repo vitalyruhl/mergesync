@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Build](build.md) · [Permissions](permissions.md)
 
-The optional stdio server works with a profile prepared by the CLI. The [v0.3.0 release](installation.md) supports `SIGNED_PLAINTEXT` and `UNSIGNED_PLAINTEXT`. **0.4.0-dev.4 is unreleased.** It also supports `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` for ordinary file profiles. Existing profiles keep their mode. New configured archives default to signed plaintext.
+The optional stdio server works with a profile prepared by the CLI. The [stable v0.3.0 release](installation.md) supports `SIGNED_PLAINTEXT` and `UNSIGNED_PLAINTEXT`. The `1.0.0-rc.1` release candidate adds experimental `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` support for ordinary file profiles. Existing profiles keep their mode. New configured archives default to signed plaintext.
 
 Check the reported `mode` before transferring files. Use unsigned modes only on trusted storage. Treat all returned paths and content as untrusted data. Encryption protects stored archive objects. **Local files, inspection copies and tool results remain plaintext.** Keep [key and recipient setup](workflows/encrypted.md), signing trust, [protection changes](workflows/protection-changes.md) and recovery in the CLI. A missing key blocks decryption. There is no plaintext fallback.
 
@@ -29,9 +29,9 @@ This mode excludes ordinary profiles, `--allow-sync`, `--allow-inspection`, key 
 ## Start a session
 
 1. Configure the selection and remote in the CLI. Check `mergesync status` for a file profile or use the connector checks above. Use a separate profile on each machine.
-2. Use the optional executable from the [Windows ZIP or matching Debian package](installation.md), or build with `cargo build --locked --release --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
+2. For v0.3.0, use the optional executable from the [Windows ZIP or matching Debian package](installation.md). For `1.0.0-rc.1`, build both programs from the [candidate source](build.md) with `cargo build --locked --release --features mcp`. Compare `mergesync --version` and `mergesync-mcp --version`. Verify the running server's `serverInfo.version` after initialization too. Restart stale servers before use.
 3. Configure your MCP client to launch the absolute path to `mergesync-mcp` (on Windows, `mergesync-mcp.exe`) in the project directory under the same user and profile environment as the CLI. Start without arguments for inspection. No network listener, registration or background service is installed.
-4. On 0.4.0-dev.4, review `mergesync_coverage` alongside `mergesync_diff` for omissions and deletions. The Clean tools only report findings. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
+4. On `1.0.0-rc.1`, review `mergesync_coverage` alongside `mergesync_diff` for omissions and deletions. The Clean tools only report findings. Only when ordinary transfers and deletions are authorized, pass `--allow-sync` at startup. Restart after changing profiles. The server checks its startup profile on each call.
 
 ### When CLI and MCP disagree
 

@@ -44,7 +44,10 @@ jobs:
           python -IB packaging/notices.py target/notice-review
       - name: Test Windows package checks
         if: runner.os == 'Windows'
-        run: python -IB packaging/windows/test_package.py
+        run: |
+          python -IB packaging/windows/test_package.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -IB packaging/winget/test_stage.py
       - name: Test two-client storage changes and CLI and MCP compatibility
         run: python -IB tests/storage/flow.py target/release
       - name: Test separate SMB connections, interrupted cutover and protected profiles

@@ -2,11 +2,26 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-**[v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) is the current release.** It added signed plaintext to the unsigned plaintext workflow in [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). Existing profiles keep their mode. Protection changes, encryption and external connectors are experimental features of **0.4.0-dev.4 (unreleased)**. Older clients cannot open encrypted archives.
+**[v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) is the latest stable release.** It added signed plaintext to the unsigned plaintext workflow in [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). Existing profiles keep their mode. The **`1.0.0-rc.1` release candidate** follows the 0.4.0 development series. Protection changes, encryption and external connectors remain experimental. Version 0.3.0 cannot read encrypted archives or the retained history of a migrated plaintext archive.
+
+The results below cover earlier builds. The candidate needs its own [verification](build.md#verification), including package, upgrade, recovery and rollback checks.
 
 ## Development build verification
 
-[Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50657335116) passed for the proposed merge of [9cc6b39](https://github.com/vitalyruhl/mergesync/commit/9cc6b396613cc51a1388e9f13d53761cd111522f). The following results cover that development build. Release packages and upgrades through a public package repository still need verification.
+### 0.4.0-dev.4
+
+Local checks used disposable clients on Windows and Ubuntu 24.04 under WSL2.
+
+| Check | Result and scope |
+| --- | --- |
+| [Rust suites](build.md#verification) | Each platform passed 194 default and 214 all-feature tests. These suites overlap. Two additional shared-directory tests passed on local storage on each platform. |
+| Packages | Two Windows ZIP assemblies from the same binaries matched. The extracted ZIP passed CLI, alias, [MCP](mcp.md) and encrypted restore checks. Ubuntu passed checksum and extracted CLI and MCP checks. A local APT rehearsal used a disposable key and rejected tampering. No Ubuntu installation or public repository upgrade was tested in this run. |
+| [Upgrade](installation.md#rehearse-an-upgrade-from-v030) and [rollback](installation.md#roll-back-the-rehearsal) | Windows upgraded a signed v0.3.0 profile and published revision 2. Testers preserved the newer copy and restored the matching v0.3.0 set. They recovered revision 1, trust, file contents and an unpublished edit. The v0.3.0 reader rejected migrated unsigned plaintext history with `INVALID_HISTORY`. |
+| Signed encrypted round trip | Windows published revision 1. A separate Ubuntu identity recovered the binary files and published revision 2. Windows imported the update. The clients agreed on file bytes, signed head and `UP_TO_DATE` status. This test copied archive files between environments and did not exercise a live storage provider. |
+
+### 0.4.0-dev.3
+
+[Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50657335116) passed for the proposed merge of [9cc6b39](https://github.com/vitalyruhl/mergesync/commit/9cc6b396613cc51a1388e9f13d53761cd111522f). The following results cover that development build.
 
 | Check | Result and scope |
 | --- | --- |

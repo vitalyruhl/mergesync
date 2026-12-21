@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [Signed workflow](signed.md)
 
-**Experimental in the unreleased 0.4.0-dev.4 build.** Use matching builds on every device, synthetic files, an empty dedicated directory on trusted storage and fresh ordinary profiles. Keep a separate backup. The released 0.3.0 programs cannot read encrypted archives. A [binary upgrade](../installation.md#rehearse-an-upgrade-from-v030) leaves existing protection modes and the [signed exchange](../exchange.md) unchanged.
+**Experimental in the `1.0.0-rc.1` release candidate.** Use matching builds on every device, synthetic files, an empty dedicated directory on trusted storage and fresh ordinary profiles. Keep a separate backup. The released 0.3.0 programs cannot read encrypted archives. A [binary upgrade](../installation.md#rehearse-an-upgrade-from-v030) leaves existing protection modes and the [signed exchange](../exchange.md) unchanged.
 
 | Setup before the first transfer | Default signing | Explicit `--unsigned` |
 | --- | --- | --- |
