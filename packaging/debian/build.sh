@@ -47,6 +47,8 @@ doc="$root/usr/share/doc/mergesync"
 install -Dm755 "$bin/mergesync" "$root/usr/bin/mergesync"
 install -Dm755 "$bin/mergesync-approval" "$root/usr/lib/mergesync/mergesync-approval"
 install -Dm644 LICENSE "$doc/copyright"
+# README.md and llms.txt link to the original source filename.
+ln -s copyright "$doc/LICENSE"
 install -m644 README.md Versions.md contribution.md llms.txt "$doc/"
 cp -r docs "$doc/"
 install -Dm644 config/selection.json "$doc/config/selection.json"

@@ -14,6 +14,7 @@ upstream=${upstream/\~/-}
 [[ $(command -v mergesync) == /usr/bin/mergesync ]]
 [[ $(mergesync --version) == "mergesync $upstream" ]]
 [[ -x /usr/lib/mergesync/mergesync-approval ]]
+cmp /usr/share/doc/mergesync/LICENSE /usr/share/doc/mergesync/copyright
 if dpkg-query -L mergesync | grep -Ex '/usr/bin/(ms|mergesync-approval)|/usr/local(/.*)?'; then
     echo "Unexpected command or administrator-managed path in the package." >&2
     exit 1
