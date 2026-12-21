@@ -78,7 +78,7 @@ Trust once per reader. For later deliveries add new files, verify again, receive
 
 ## Multiple sources and targets
 
-In 0.3.0-dev.4, use a private local JSON file outside all routes. First create each reader with `trust` and each publisher with `init` as above. Create a separate empty target parent per reader. Include only channels that the current operator should see. Each state, source, transport directory and target must be separate, including across routes. A private ordinary profile can run alongside this setup in a separate directory and server.
+For multiple routes (available since 0.3.0-dev.4), use a private local JSON file outside all routes. First create each reader with `trust` and each publisher with `init` as above. Create a separate empty target parent per reader. Include only channels that the current operator should see. Each state, source, transport directory and target must be separate, including across routes. A private ordinary profile can run alongside this setup in a separate directory and server.
 
 ```json
 {
@@ -108,7 +108,7 @@ From dev.5, `status` checks each route without receiving or publishing. For a re
 
 For read-only use omit the publisher entry. To contribute, use a separately authorized outbound channel and a dedicated source containing reviewed proposals. Once reviewed, use `mergesync routes $routes publish proposals --expect REVIEW --json`. A person with authority over the original decides which proposals to adopt. There is no automatic forwarding, shared signing key or write-back to a reader's origin.
 
-The [MCP route server](mcp.md#signed-routes-in-the-development-build) can verify and optionally receive. Keep route files, private profiles, publisher keys and received documents outside shared folders. Limit filesystem access independently. A process with unrestricted access to the operator's files can bypass the tool interface.
+The [MCP route server](mcp.md#signed-routes-in-v030) can verify and optionally receive. Keep route files, private profiles, publisher keys and received documents outside shared folders. Limit filesystem access independently. A process with unrestricted access to the operator's files can bypass the tool interface.
 
 ## Failure and recovery
 

@@ -206,7 +206,7 @@ fn read_only_tools_bound_to_configured_selection() {
         r[0]["result"]["serverInfo"]["version"],
         env!("CARGO_PKG_VERSION")
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 10);
     assert_eq!(data(&r[2])["mode"], "UNSIGNED_PLAINTEXT");
     assert_eq!(data(&r[3])["added"], json!(["notes/sub/file.md"]));
     assert!(!r[3].to_string().contains("private.rs"));
@@ -214,6 +214,32 @@ fn read_only_tools_bound_to_configured_selection() {
         assert_eq!(result["error"]["code"], -32602);
     }
     assert_eq!(fs::read_dir(lab.dir("exchange")).unwrap().count(), 1);
+}
+
+#[test]
+fn coverage_and_deletion_warnings_are_local_and_match_the_cli() {
+    let lab = Lab::new();
+    lab.init();
+    lab.success("alpha", &["sync"]);
+    fs::remove_file(lab.dir("alpha/notes/sub/file.md")).unwrap();
+    fs::rename(lab.dir("exchange"), lab.dir("offline")).unwrap();
+    let r = rpc(
+        &lab,
+        "alpha",
+        false,
+        &[
+            ("mergesync_coverage", json!({})),
+            ("mergesync_diff", json!({})),
+        ],
+    );
+    let cli: Value = serde_json::from_str(&lab.success("alpha", &["coverage", "--json"])).unwrap();
+    assert_eq!(&cli, data(&r[2]));
+    assert_eq!(cli["review_only"], true);
+    assert_eq!(cli["deleted"], 1);
+    let diff: Value = serde_json::from_str(&lab.success("alpha", &["diff", "--json"])).unwrap();
+    assert_eq!(diff["warning"], "DELETION_ONLY");
+    assert_eq!(data(&r[3])["warning"], diff["warning"]);
+    assert!(!lab.dir("exchange").exists());
 }
 
 #[test]
@@ -257,7 +283,7 @@ fn reject_every_cli_override_and_do_not_disclose_restart_token() {
             ("mergesync_sync", json!({})),
         ],
     );
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 12);
     for result in &r[2..8] {
         assert_eq!(result["error"]["code"], -32602);
     }

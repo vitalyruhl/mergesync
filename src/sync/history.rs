@@ -7,6 +7,10 @@ const BAD: Error = Error::Sync("INVALID_HISTORY_QUERY");
 
 #[derive(Serialize)]
 pub struct HistoryEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_signer: Option<String>,
     pub revision: usize,
     pub commit: String,
     pub source_commit: String,
@@ -20,12 +24,25 @@ pub struct HistoryEntry {
 }
 
 impl Revision {
+    pub(super) fn oldest(&self) -> &Revision {
+        let mut current = self;
+        while let Some(previous) = current.original.as_deref() {
+            current = previous;
+        }
+        current
+    }
+
     pub(super) fn entry(&self, legacy: Option<&Repository>) -> Result<HistoryEntry> {
+        let original = self.original.as_deref().map(Revision::oldest);
         let captured_at = match self.captured_at {
             Some(t) => t,
             None => legacy.ok_or(INVALID)?.capture_time(&self.source)?,
         };
         Ok(HistoryEntry {
+            original_mode: original.map(|r| r.mode.clone()),
+            original_signer: original
+                .and_then(|r| r.proof.as_ref())
+                .map(|proof| proof.signer.clone()),
             revision: self.revision,
             commit: self.commit.clone(),
             source_commit: self.source.clone(),
@@ -137,6 +154,7 @@ impl Client<'_> {
         let (start, end) = q.bounds(Utc::now())?;
         let (generation, history) = self.checked_timeline()?;
         let store = Store {
+            encryption: self.encryption,
             signing: self.signing,
             path: self.target,
             id: self.id,

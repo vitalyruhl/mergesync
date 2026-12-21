@@ -20,6 +20,7 @@ fn race(parent: &Path) {
     }
     sync::init(target.path(), "race").unwrap();
     let left = Client {
+        encryption: None,
         signing: None,
         id: "race",
         project: &a,

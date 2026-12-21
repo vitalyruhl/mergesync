@@ -7,19 +7,13 @@
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) · Windows x64 · Ubuntu 24.04 AMD64 · Signed and unsigned plaintext**
+**[Download MergeSync](https://github.com/vitalyruhl/mergesync/releases) · Windows x64 · Ubuntu 24.04 AMD64 · [Installation](docs/installation.md)**
 
-[First sync](docs/workflows/signed.md#start-a-new-archive) · [Test status](docs/status.md) · [Roadmap](Versions.md) · [Guide for AI agents](llms.txt)
+[First sync](docs/workflows/signed.md#start-a-new-archive) · [Test status](docs/status.md) · [Versions](Versions.md) · [Guide for AI agents](llms.txt)
 
-**Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v030). Existing unsigned archives stay unsigned until you explicitly enable signing.
+**New in 1.0.0.** Review which files your backup includes with [selection coverage](docs/coverage.md). Try experimental [archive encryption](docs/workflows/encrypted.md), [protection changes](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md). Follow the [upgrade rehearsal](docs/installation.md#rehearse-an-upgrade-from-v030) with matching clients and disposable data. Version 0.3.0 cannot open encrypted archives or read the retained history of a migrated plaintext archive.
 
-## Testing the signed exchange
-
-Version 0.3.0 adds [folder permissions](docs/workflows/access.md) and [optional Git author labels](docs/settings.md#snapshot-identity-and-local-audit). Publisher trust follows the verified key. The combined team workflow remains experimental pending acceptance with separate provider accounts.
-
-See [how a team can receive project notes while keeping personal notes private](docs/exchange.md#team-workflow) and [what has been tested](docs/status.md#team-workflow-verification).
-
-This release includes [signed Markdown exchange](docs/exchange.md) and [multiple independent routes](docs/exchange.md#multiple-sources-and-targets) in the CLI and optional MCP server. Start with a synthetic rehearsal. Use a separate private source, a dedicated transfer folder and an independently confirmed publisher key and starting snapshot. The exchange is signed plaintext. For two-way editing, try a separate [signed profile](docs/workflows/signed.md). Installing the CLI cannot change existing sharing permissions.
+**Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v100). Existing profiles keep their protection mode.
 
 ## Why MergeSync exists
 
@@ -29,12 +23,12 @@ You push your code, switch computers and discover that the notes explaining your
 
 ## Is MergeSync right for you?
 
-- **Move between a workstation, laptop and VM.** Sync selected folders such as `.Plan` or Serena's `.serena/memories`. New files in those folders are included automatically unless excluded.
+- **Move between a workstation, laptop and VM.** Sync selected folders such as `.Plan` or Serena's `.serena/memories`. New files that match your rules are included automatically. A fixed list of filenames can miss new files even when status reports `UP_TO_DATE`.
 - **Share project knowledge with a team.** Give teammates and their AI assistants the same decisions, open tasks and troubleshooting notes. Keep personal files out of the selection with [`.syncignore`](docs/settings.md).
 - **Work offline.** If the share is unavailable when you sync, MergeSync queues the changes locally. Run `mergesync sync` again after reconnecting.
 - **Keep local copies.** [Save a folder](docs/workflows/insecure.md#save-a-local-copy) once without a remote or register a rule to save changes after sync. [Inspect an archived revision](docs/workflows/insecure.md#inspect-an-archived-revision) in a temporary directory.
-- **Find changes by time.** Use [`mergesync history --last 2 weeks`](docs/workflows/insecure.md#search-revision-history) to find captures, then compare revisions. Upgrade all participants before the first timestamped write.
-- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer. From 0.1.12, [`mergesync restore --temp --revision 3`](docs/workflows/insecure.md#inspect-an-archived-revision) lets you inspect a separate copy without changing the active client or shared history.
+- **Find changes by time.** Use [`mergesync history --last 2 weeks`](docs/workflows/insecure.md#search-revision-history) to find captures, then compare revisions.
+- **Recover earlier work.** Use [`mergesync restore`](docs/workflows/insecure.md#explicit-paths-and-recovery) to set up a new computer. Run [`mergesync restore --temp --revision 3`](docs/workflows/insecure.md#inspect-an-archived-revision) to inspect a separate copy without changing the active client or shared history.
 
 The optional [Model Context Protocol (MCP) server](docs/mcp.md) lets an AI agent inspect changes. Operators can enable ordinary pull and sync at startup. Conflict resolution, forced changes and history resets [stay in the CLI](docs/permissions.md#command-matrix).
 
@@ -45,7 +39,7 @@ Start a plan on your desktop, update it on your laptop and bring the changes bac
 ```mermaid
 sequenceDiagram
     participant A as Desktop
-    participant S as Shared folder<br/>(NAS / OneDrive / VPS)
+    participant S as Shared folder
     participant B as Laptop
     Note over A: Write the plan
     A->>S: mergesync push (revision 1)
@@ -70,11 +64,11 @@ sequenceDiagram
 | File selection | Git-ignored, untracked and tracked files in selected folders. |
 | Synchronization | On demand via CLI or scripts. Offline retry, three-way text merge, conflict detection and revision recovery. |
 | AI agent memory | File-based sharing works today. An optional [MCP server](docs/mcp.md) supports inspection and authorized transfers. |
-| Storage | Tested over SMB on a NAS. OneDrive and VPS storage are unverified examples that require a compatible shared folder. No native cloud connectors. |
+| Storage | Shared folders, including SMB on a NAS. Experimental CLI connectors allow up to 64 MiB per encrypted object. No SFTP client is bundled. |
 | Platforms | Windows x64 and Ubuntu 24.04 AMD64 tested. SMB checks include Windows clients and a Linux container lab. macOS is untested. |
-| Protection | New configured archives default to signed plaintext. Unsigned mode remains available. Optional encryption is planned for v0.4.0. |
+| Review | [Coverage and Clean](docs/coverage.md) report selection gaps, possible deletions and Markdown findings. Both are read-only. |
 
-**Use a trusted share and keep an independent backup.** Readers can see every snapshot, and writers can corrupt storage or forge unsigned history. Sync can propagate deletions, including those of Git-tracked files. MergeSync is designed for small project folders and runs only when invoked.
+**Keep an independent backup.** Sync can propagate deletions, including those of Git-tracked files. A storage provider can withhold or delete even encrypted data. MergeSync is designed for small project folders and runs only when invoked.
 
 ## Getting started
 
@@ -90,7 +84,22 @@ The primary command is `mergesync`. Its syntax is inspired by Git. `ms` is an op
 
 ## Workflows
 
-Use the [unsigned plaintext workflow](docs/workflows/insecure.md) only on trusted storage. Follow the [signed workflow](docs/workflows/signed.md) for new configured archives. [Encryption](docs/workflows/encrypted.md) remains planned.
+### Choose archive protection
+
+New configured archives default to signed plaintext. Verify the publisher key and starting checkpoint independently. [Git author labels](docs/settings.md#snapshot-identity-and-local-audit) are for display only.
+
+| Who can read the stored contents? | Verify the publisher | No publisher verification |
+| --- | --- | --- |
+| Anyone with storage read access (v0.3.0 and v1.0.0) | [`SIGNED_PLAINTEXT`](docs/workflows/signed.md) | [`UNSIGNED_PLAINTEXT`](docs/workflows/insecure.md) |
+| Holders of an enrolled private identity (experimental in v1.0.0) | [`SIGNED_ENCRYPTED`](docs/workflows/encrypted.md) | [`UNSIGNED_ENCRYPTED`](docs/workflows/encrypted.md) |
+
+Use the CLI to set up separate signing and encryption keys. Include an independent [offline recovery recipient](docs/workflows/encrypted.md#recovery-across-projects) before the first transfer. Local files, local saves and MCP results remain plaintext. Storage still reveals object counts, sizes and access times.
+
+To [change recipients or encryption](docs/workflows/protection-changes.md), create a separate archive and profile. Preserve the original and verify recovery before switching devices. Returning to plaintext requires explicit approval with `--dangerous-plaintext`.
+
+### Team workflows
+
+For two-way editing, review [folder permissions](docs/workflows/access.md) on each device. To distribute read-only updates, try the [signed Markdown exchange](docs/exchange.md#team-workflow) with a dedicated transfer folder. This separate workflow uses signed plaintext, including when your file archive is encrypted. The combined setup remains experimental pending [verification with separate provider accounts](docs/status.md#team-workflow-verification).
 
 ## Contribution policy
 
@@ -106,7 +115,7 @@ MergeSync is developed with AI assistance.
 
 ## Version History
 
-See [Versions.md](Versions.md) for release highlights and the roadmap.
+See [Versions.md](Versions.md) for release highlights and changes under development.
 
 ## ToDo / Issues
 

@@ -120,6 +120,10 @@ fn save_inner(
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Revision {
+    // Keep the original signed or unsigned statement intact when a new
+    // archive republishes the same commit under a new protection policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Box<Revision>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<super::config::Proof>,
     pub schema: u32,
@@ -140,6 +144,7 @@ pub(super) struct Revision {
 }
 
 pub(super) struct Store<'a> {
+    pub encryption: Option<&'a super::config::Encryption>,
     pub signing: Option<&'a super::config::Policy>,
     pub path: &'a Path,
     pub id: &'a str,
@@ -199,6 +204,31 @@ pub(super) struct Archive {
 }
 
 impl Store<'_> {
+    fn seal(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        match self.encryption {
+            Some(p) => p.seal(&bytes),
+            None => Ok(bytes),
+        }
+    }
+
+    fn open(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        match self.encryption {
+            Some(p) => p.open(&bytes),
+            None => Ok(bytes),
+        }
+    }
+
+    fn encrypted_marker(&self) -> Result<Marker> {
+        let group = self.encryption.ok_or(INVALID)?.fingerprint()?;
+        let signer = self.signing.map(|p| &p.archive);
+        Ok(Marker {
+            schema: 4,
+            project: self.id.to_owned(),
+            mode: super::protection_mode(signer.is_some(), true).into(),
+            lineage: Some(digest(&encode(&(group, signer))?)),
+        })
+    }
+
     pub fn init(&self) -> Result<()> {
         self.initialize(None)
     }
@@ -221,8 +251,18 @@ impl Store<'_> {
             marker.schema = 2;
             marker.lineage = lineage;
         }
-        if !save(&self.path.join(MARKER), &encode(&marker)?, false)? {
+        if self.encryption.is_some() {
+            if marker.schema == 2 {
+                return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+            }
+            marker = self.encrypted_marker()?;
+        }
+        let bytes = self.seal(encode(&marker)?)?;
+        if !save(&self.path.join(MARKER), &bytes, false)? {
             return fail("TARGET_EXISTS");
+        }
+        if self.encryption.is_some() {
+            self.check()?;
         }
         Ok(())
     }
@@ -277,8 +317,14 @@ impl Store<'_> {
 
     fn lineage(&self) -> Result<Option<String>> {
         directory(self.path)?;
-        let marker: Marker =
-            serde_json::from_slice(&read(&self.path.join(MARKER))?).map_err(|_| INVALID)?;
+        let marker: Marker = serde_json::from_slice(&self.open(read(&self.path.join(MARKER))?)?)
+            .map_err(|_| INVALID)?;
+        if self.encryption.is_some() {
+            if marker != self.encrypted_marker()? {
+                return fail("ENCRYPTION_TARGET_MISMATCH");
+            }
+            return Ok(None);
+        }
         if let Some(policy) = self.signing {
             if marker.schema == 3
                 && marker.project == self.id
@@ -313,7 +359,7 @@ impl Store<'_> {
         if digest(&bytes) != item.bundle_sha256 {
             return Err(INVALID);
         }
-        Ok(bytes)
+        self.open(bytes)
     }
 
     fn manifests(&self) -> Result<Vec<std::path::PathBuf>> {
@@ -347,8 +393,11 @@ impl Store<'_> {
         let paths = self.manifests()?;
         let mut current = Vec::new();
         for path in paths.iter().rev() {
-            let bytes = read(path)?;
+            let bytes = self.open(read(path)?)?;
             if let Ok(reset) = serde_json::from_slice::<Reset>(&bytes) {
+                if self.encryption.is_some() {
+                    return fail("ENCRYPTED_OPERATION_UNSUPPORTED");
+                }
                 if self.signing.is_some() {
                     return fail("SIGNED_RESET_REJECTED");
                 }
@@ -370,7 +419,7 @@ impl Store<'_> {
                 break;
             }
             let item = serde_json::from_slice::<Revision>(&bytes).map_err(|_| INVALID)?;
-            if item.schema == 3 && encode(&item)? != bytes {
+            if (item.schema == 3 || self.encryption.is_some()) && encode(&item)? != bytes {
                 return Err(INVALID);
             }
             current.push((path, item));
@@ -400,7 +449,7 @@ impl Store<'_> {
                     (1, None, None) | (2 | 3, Some(_), Some(_))
                 )
                 || item.project != self.id
-                || item.mode != if signed { "SIGNED_PLAINTEXT" } else { MODE }
+                || item.mode != super::protection_mode(signed, self.encryption.is_some())
                 || item.revision != index + 1
                 || *path != self.path.join(format!("{slot:016}.json"))
                 || !valid_oid(&item.commit)
@@ -414,6 +463,7 @@ impl Store<'_> {
             if item.scope != scope {
                 return fail("SCOPE_CHANGED");
             }
+            super::config::Policy::verify_originals(&item, history.last())?;
             history.push(item);
         }
         Ok(history)
@@ -580,11 +630,30 @@ impl Store<'_> {
         item: &mut Revision,
         history: &[Revision],
     ) -> Result<bool> {
+        self.publish_with_signing_state(
+            generation,
+            repo,
+            item,
+            history,
+            repo.path.parent().ok_or(INVALID)?,
+        )
+    }
+
+    // A protection migration publishes from a private scratch repository.
+    // Keep upload receipts beside that repository and keys in the client state.
+    pub(super) fn publish_with_signing_state(
+        &self,
+        generation: &Generation,
+        repo: &Repository,
+        item: &mut Revision,
+        history: &[Revision],
+        signing_state: &Path,
+    ) -> Result<bool> {
         if self.lineage()? != generation.lineage {
             return fail("DIVERGED_HISTORY");
         }
         item.captured_at = Some(repo.capture_time(&item.source)?);
-        let bytes = repo.bundle(&item.commit, item.previous.as_deref())?;
+        let bytes = self.seal(repo.bundle(&item.commit, item.previous.as_deref())?)?;
         let owner = Some((repo.path.parent().ok_or(INVALID)?, self.id));
         item.bundle_sha256 = digest(&bytes);
         item.published_at = Some(chrono::Utc::now());
@@ -594,19 +663,33 @@ impl Store<'_> {
             if super::receipt(&current)? != super::receipt(history)? {
                 return Ok(false);
             }
-            policy.sign(repo.path.parent().ok_or(INVALID)?, item, history)?;
+            policy.sign(signing_state, item, history)?;
         }
+        let manifest = self.seal(encode(item)?)?;
+        super::config::connector::check_publication(&bytes, &manifest)?;
         let path = self.path.join(generation.bundle_name(&item.bundle_sha256));
-        if !save_inner(&path, &bytes, false, owner)? && self.bundle(generation, item)? != bytes {
+        if !save_inner(&path, &bytes, false, owner)? && read(&path)? != bytes {
             return Err(INVALID);
         }
         if self.lineage()? != generation.lineage {
             return fail("DIVERGED_HISTORY");
         }
         let slot = generation.slot.checked_add(item.revision).ok_or(INVALID)?;
-        let path = self.path.join(format!("{slot:016}.json"));
-        if !save_inner(&path, &encode(item)?, false, owner)? {
+        let name = format!("{slot:016}.json");
+        super::config::connector::publish(
+            self.path,
+            self.id,
+            &generation.bundle_name(&item.bundle_sha256),
+            &bytes,
+            &name,
+            &manifest,
+        )?;
+        let path = self.path.join(name);
+        if !save_inner(&path, &manifest, false, owner)? {
             return Ok(false);
+        }
+        if self.encryption.is_some() && read(&path)? != manifest {
+            return fail("READBACK_FAILED");
         }
         self.bundle(generation, item)?;
         Ok(true)

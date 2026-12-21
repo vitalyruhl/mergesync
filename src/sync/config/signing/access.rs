@@ -111,7 +111,8 @@ impl Policy {
         let profile = Profile::load()?;
         if profile.signing.as_ref() != Some(self)
             || profile.id != store.id
-            || profile.client(None)?.target != store.path
+            || (profile.client(None)?.target != store.path
+                && !super::super::connector::permits_staging(&profile, store.path))
         {
             return fail("PROFILE_CHANGED");
         }
@@ -206,7 +207,7 @@ impl Profile {
         if selected.selection != crate::Selection::Ready {
             return fail("SELECTION_REQUIRED");
         }
-        if client.execute(Action::Status)?.local_changed {
+        if client.execute_configured(Action::Status)?.local_changed {
             return fail("LOCAL_CHANGES");
         }
         let mut allowed = Vec::<String>::new();

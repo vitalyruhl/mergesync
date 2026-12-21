@@ -1,5 +1,8 @@
-use crate::{Error, FileStatus, rules::NameRules};
+mod inventory;
+use crate::{Error, FileStatus, Selection, Status, rules::NameRules};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use inventory::Entry;
+pub(crate) use inventory::{Inventory, Reference};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File, Metadata};
@@ -313,15 +316,67 @@ pub(super) fn policy(project: &Path) -> Result<Option<Gitignore>, Error> {
     Ok((!rules.is_empty()).then_some(rules))
 }
 
-pub(super) fn discover(
+/// Diagnostics observe the same traversal as synchronization. No additional
+/// lookups are authorized by policy exclusions or by text found in a file.
+pub(crate) fn scan(
+    project: &Path,
+    roots: &[&str],
+    extra: Option<&Path>,
+    nested: bool,
+    mut inventory: Option<&mut Inventory>,
+) -> Result<Status, Error> {
+    let project = project_directory(project)?;
+    let json = extra.map(local_rules).transpose()?;
+    let names = NameRules::load(json.as_deref(), nested)?;
+    let mut result = Status {
+        selection: Selection::NeedsRoots,
+        files: Vec::new(),
+    };
+    if roots.is_empty() {
+        return Ok(result);
+    }
+    let approved = approved_roots(&project, roots, &names)?;
+    // Validate every named root first. A selected ancestor already covers the
+    // entire subtree, including any pruned directory encountered on the way.
+    let top_level: Vec<_> = approved
+        .iter()
+        .copied()
+        .filter(|root| {
+            !root
+                .match_indices('/')
+                .any(|(i, _)| approved.binary_search(&&root[..i]).is_ok())
+        })
+        .collect();
+    let Some(policy) = policy(&project)? else {
+        result.selection = Selection::NeedsPolicy;
+        if let Some(review) = inventory {
+            review.directories = top_level.len();
+        }
+        return Ok(result);
+    };
+    result.files = discover(
+        &project,
+        &top_level,
+        &policy,
+        &names,
+        inventory.as_deref_mut(),
+    )?;
+    result.selection = Selection::Ready;
+    if let Some(review) = inventory {
+        review.filters = names;
+    }
+    Ok(result)
+}
+
+fn discover(
     project: &Path,
     roots: &[&str],
     rules: &Gitignore,
     filters: &NameRules,
+    mut inventory: Option<&mut Inventory>,
 ) -> Result<Vec<FileStatus>, Error> {
     let mut files = Vec::new();
     let mut pending = Vec::new();
-    let mut seen = BTreeSet::new();
     for &root in roots {
         // A negated child cannot reopen an excluded parent.
         if !Path::new(root)
@@ -330,11 +385,13 @@ pub(super) fn discover(
             .any(|parent| rules.matched(parent, true).is_ignore())
         {
             pending.push(root.to_owned());
+        } else if let Some(review) = inventory.as_deref_mut() {
+            review.directories += 1;
         }
     }
     while let Some(dir) = pending.pop() {
-        if !seen.insert(dir.clone()) {
-            continue;
+        if let Some(review) = inventory.as_deref_mut() {
+            review.record(&dir, Entry::Directory);
         }
         let mut names = BTreeSet::new();
         let mut entries = fs::read_dir(project.join(&dir))?.collect::<io::Result<Vec<_>>>()?;
@@ -351,10 +408,19 @@ pub(super) fn discover(
             }
             let meta = checked(fs::symlink_metadata(entry.path())?)?;
             let path = format!("{dir}/{name}");
-            if (lower == ".syncignore" && (!meta.is_file() || name != ".syncignore"))
-                || filters.excluded.matches(&lower)
-                || rules.matched(&path, meta.is_dir()).is_ignore()
-            {
+            let filtered = (lower == ".syncignore" && (!meta.is_file() || name != ".syncignore"))
+                || filters.excluded.matches(&lower);
+            if filtered || rules.matched(&path, meta.is_dir()).is_ignore() {
+                if let Some(review) = inventory.as_deref_mut() {
+                    if meta.is_dir() {
+                        review.directories += 1;
+                    } else if filtered || filters.sensitive.matches(&lower) {
+                        review.filtered += 1;
+                    } else {
+                        review.unlisted += 1;
+                        review.record(&path, Entry::Unlisted);
+                    }
+                }
                 continue;
             }
             if filters.sensitive.matches(&lower) {
@@ -364,6 +430,9 @@ pub(super) fn discover(
                 reject_checkout(&entry.path())?;
                 pending.push(path);
             } else {
+                if let Some(review) = inventory.as_deref_mut() {
+                    review.record(&path, Entry::Selected);
+                }
                 files.push(FileStatus {
                     path,
                     sha256: digest(open_single_file(&entry.path())?)?,
@@ -375,11 +444,20 @@ pub(super) fn discover(
     Ok(files)
 }
 
+// Both classic and post-quantum age identities share this private prefix.
+const KEY_MARKERS: [&[u8]; 2] = [b"PRIVATE KEY-----", b"AGE-SECRET-KEY-"];
+
+pub(super) fn contains_private_key_marker(bytes: &[u8]) -> bool {
+    KEY_MARKERS
+        .iter()
+        .any(|marker| bytes.windows(marker.len()).any(|part| part == *marker))
+}
+
 fn digest(mut file: File) -> Result<String, Error> {
     let mut hash = Sha256::new();
     let mut buffer = [0; 16384];
     // Carry a partial key header across read boundaries.
-    const MARKER: &[u8] = b"PRIVATE KEY-----";
+    let overlap = KEY_MARKERS.iter().map(|m| m.len() - 1).max().unwrap();
     let mut prefix = 0;
     loop {
         let size = file.read(&mut buffer[prefix..])?;
@@ -387,11 +465,11 @@ fn digest(mut file: File) -> Result<String, Error> {
             break;
         }
         let end = prefix + size;
-        if buffer[..end].windows(MARKER.len()).any(|s| s == MARKER) {
+        if contains_private_key_marker(&buffer[..end]) {
             return Err(Error::SensitiveFile);
         }
         hash.update(&buffer[prefix..end]);
-        prefix = end.min(MARKER.len() - 1);
+        prefix = end.min(overlap);
         buffer.copy_within(end - prefix..end, 0);
     }
     Ok(hex_digest(hash))

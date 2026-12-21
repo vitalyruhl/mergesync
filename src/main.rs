@@ -11,7 +11,7 @@ use std::{env, path::Path, process::ExitCode};
 const HELP: &str = "MergeSync — Git-inspired syntax. Use mergesync or the optional ms alias.
 New archives created with remote add --init are signed by default.
 Use --unsigned only on trusted storage. Existing archives retain their mode.
-Manage trust locally. Both modes store plaintext.
+Manage trust locally. Archives remain plaintext unless encryption is configured before setup.
 
 Project setup:
   mergesync identity show | identity clear
@@ -25,6 +25,14 @@ Project setup:
   mergesync join FILE --target DIR (--dry-run | --expect TOKEN) [--json]
   mergesync add DIR... | remove DIR... | list
   mergesync remote add NAME PATH [--init [--unsigned]] | remote list | remote test NAME | remote remove NAME
+  mergesync encryption keygen | encryption configure RECIPIENT_FILE [GROUP] | encryption status
+  mergesync encryption recipients | encryption reuse PREVIOUS_PROJECT
+  mergesync encryption migrate SOURCE_PROJECT DESTINATION (--dry-run | --expect TOKEN [--dangerous-plaintext])
+  mergesync connector set ALIAS direct|HELPER none|PROVIDER TIMEOUT_MS [backup]
+  mergesync connector status | connector remove [--keep-local-mirror]
+  mergesync connector run status|signing-status|sync|pull|push|restore
+  mergesync connector run resolve --reviewed COMMIT
+  mergesync connector run pull|sync|push --force --expect TOKEN    shared unsigned plaintext after restart
   mergesync signing status | signing enable HEAD | signing join ARCHIVE REV HEAD PUBLIC_KEY [LEGACY_COUNT]
   mergesync signing trust PUBLIC_KEY | signing rotate HEAD | signing revoke PUBLIC_KEY HEAD
   mergesync remote switch NAME NEW_PATH (--dry-run | --expect TOKEN)
@@ -35,7 +43,7 @@ Project setup:
   mergesync config set require_UAC true|false    requires the installed approval helper
 
 In a configured project or subdirectory:
-  mergesync status | diff | doctor
+  mergesync status | diff | coverage | doctor
   mergesync clean scan | clean preview
   mergesync history | log [--since DATE] [--until DATE] [--limit N] [--local]
       [--last 2 weeks | --last 3h] [--time-field captured_at|published_at]
@@ -122,6 +130,27 @@ fn setup_failure(e: Error, json: bool) -> Failure {
     }
     (if e.code() == "NOT_CONFIGURED" { 2 } else { 1 }, "")
 }
+fn connector_failure(e: Error, profile: &Profile, as_json: bool) -> Failure {
+    if let Error::Reinitialized { token, revision } = &e
+        && profile.connector.as_ref().is_some_and(|c| !c.is_backup())
+        && profile.signing.is_none()
+        && profile.encryption.is_none()
+    {
+        let next = "Review the restarted archive and local queue. Choose connector run pull, sync or push with --force --expect TOKEN. Pull can delete selected files.";
+        if as_json {
+            eprintln!(
+                "{}",
+                json!({"error": e.code(), "revision":revision, "token":token, "next":next})
+            );
+        } else {
+            eprintln!("mergesync: {} revision={revision} token={token}", e.code());
+            eprintln!("{next}");
+        }
+        return (1, "");
+    }
+    setup_failure(e, as_json)
+}
+
 fn failure(e: Error) -> Failure {
     if let Error::Reinitialized { token, revision } = &e {
         eprintln!("Shared history restarted. New revision={revision}. Local files unchanged.");
@@ -169,6 +198,7 @@ struct Args<'a> {
     json: Option<bool>,
     create: bool,
     unsigned: bool,
+    dangerous_plaintext: bool,
     dry_run: bool,
     reseed: bool,
     force: bool,
@@ -249,30 +279,56 @@ impl<'a> Args<'a> {
                 {
                     a.revision = Some(value()?.parse().map_err(|_| USAGE)?)
                 }
-                "--reviewed" if cmd == "resolve" && a.reviewed.is_none() => {
+                "--reviewed" if matches!(cmd, "resolve" | "connector") && a.reviewed.is_none() => {
                     a.reviewed = Some(value()?)
                 }
                 "--json" | "--short" if a.json.is_none() => a.json = Some(flag == "--json"),
                 "--init" if cmd == "remote" && !a.create => a.create = true,
                 "--unsigned" if cmd == "remote" && !a.unsigned => a.unsigned = true,
+                "--keep-local-mirror" if cmd == "connector" && a.words == ["remove"] => {
+                    a.words.push("keep-local-mirror")
+                }
+                "keep-local-mirror" if cmd == "connector" => return Err(USAGE),
                 "--once" if cmd == "save" && !a.once && !a.always => a.once = true,
                 "--always" if cmd == "save" && !a.once && !a.always => a.always = true,
                 "--dry-run"
                     if matches!(
                         cmd,
-                        "remote" | "save" | "config" | "init" | "join" | "access" | "identity"
+                        "remote"
+                            | "save"
+                            | "config"
+                            | "init"
+                            | "join"
+                            | "access"
+                            | "identity"
+                            | "encryption"
                     ) && !a.dry_run =>
                 {
                     a.dry_run = true
                 }
                 "--dangerous-reseed" if cmd == "remote" && !a.reseed => a.reseed = true,
-                "--force" if matches!(cmd, "init" | "pull" | "sync" | "push") && !a.force => {
+                "--force"
+                    if matches!(cmd, "init" | "pull" | "sync" | "push" | "connector")
+                        && !a.force =>
+                {
                     a.force = true
                 }
                 "--dangerous-reinit" if cmd == "init" && !a.dangerous => a.dangerous = true,
+                "--dangerous-plaintext" if cmd == "encryption" && !a.dangerous_plaintext => {
+                    a.dangerous_plaintext = true
+                }
                 "--expect"
-                    if matches!(cmd, "pull" | "push" | "sync" | "remote" | "join" | "access")
-                        && a.expect.is_none() =>
+                    if matches!(
+                        cmd,
+                        "pull"
+                            | "push"
+                            | "sync"
+                            | "remote"
+                            | "join"
+                            | "access"
+                            | "encryption"
+                            | "connector"
+                    ) && a.expect.is_none() =>
                 {
                     a.expect = Some(value()?)
                 }
@@ -316,10 +372,52 @@ fn project_command(
     as_json: bool,
 ) -> Result<(), Failure> {
     let words = args.words.as_slice();
+    if cmd == "connector" && args.reviewed.is_some() && words != ["run", "resolve"] {
+        return Err(USAGE);
+    }
     if args.unsigned && !args.create || args.create && !matches!(words, ["add", _, _]) {
         return Err(USAGE);
     }
     match (cmd, words) {
+        ("connector", ["run", "signing-status"]) => {
+            // Use the ordinary read-only provider protocol and verify the
+            // refreshed archive before returning a checkpoint to the caller.
+            let report = profile
+                .with_connector("status", || profile.signing_status())
+                .map_err(|e| connector_failure(e, profile, as_json))?;
+            print_value(&report, as_json);
+        }
+        ("connector", ["run", operation]) => {
+            let action = match *operation {
+                "sync" if args.force => Action::Adopt(Decision::Sync, args.expect.ok_or(USAGE)?),
+                "push" if args.force => Action::Adopt(Decision::Push, args.expect.ok_or(USAGE)?),
+                "pull" if args.force => Action::Adopt(Decision::Pull, args.expect.ok_or(USAGE)?),
+                "status" => Action::Status,
+                "sync" | "push" => Action::Sync,
+                "pull" => Action::Pull,
+                "restore" => Action::Restore(None),
+                "resolve" => Action::Resolve(args.reviewed.ok_or(USAGE)?),
+                _ => return Err(USAGE),
+            };
+            let report = profile
+                .with_connector(if args.force { "adopt" } else { operation }, || {
+                    profile.client(None)?.execute_configured(action)
+                })
+                .map_err(|e| connector_failure(e, profile, as_json))?;
+            print_value(&json!(report), as_json);
+        }
+        ("connector", args) => print_value(
+            &profile
+                .connector_command(args)
+                .map_err(|e| setup_failure(e, as_json))?,
+            as_json,
+        ),
+        ("encryption", args) => print_value(
+            &profile
+                .encryption_command(args)
+                .map_err(|e| setup_failure(e, as_json))?,
+            as_json,
+        ),
         ("signing", args) => print_value(
             &profile
                 .signing_command(args)
@@ -459,21 +557,28 @@ fn project_command(
         }
         ("doctor", []) => {
             let client = profile.client(None).map_err(failure)?;
-            let info = client.doctor().map_err(failure)?;
+            let info = client.doctor_configured().map_err(failure)?;
             print_value(
                 &json!({"config":profile.location(),"project_id":profile.id,"project":profile.project,"status":info}),
                 as_json,
             );
         }
+        ("coverage", []) => print_value(&profile.coverage_report().map_err(failure)?, as_json),
         ("diff", []) => {
-            let changes = profile
-                .client(None)
-                .map_err(failure)?
-                .diff()
-                .map_err(failure)?;
+            let changes = profile.local_diff().map_err(failure)?;
+            let warning = changes.deletion_warning();
             if as_json {
-                println!("{}", json!(changes));
+                let mut data = json!(changes);
+                if let Some(warning) = warning {
+                    data["warning"] = json!(warning);
+                }
+                println!("{data}");
             } else {
+                if let Some(warning) = warning {
+                    eprintln!(
+                        "{warning} Review deletions and run mergesync coverage before transfer."
+                    );
+                }
                 for (symbol, paths) in [
                     ("A", changes.added),
                     ("M", changes.modified),
@@ -623,7 +728,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         "init" | "add" | "remove" | "remote" | "list" | "config" | "status" | "sync" | "push"
         | "pull" | "doctor" | "log" | "history" | "diff" | "restore" | "resolve" | "save"
-        | "clean" | "signing" | "invite" | "join" | "access" | "identity" | "audit" => {}
+        | "clean" | "coverage" | "signing" | "encryption" | "connector" | "invite" | "join"
+        | "access" | "identity" | "audit" => {}
         _ => return Err(USAGE),
     }
     let a = Args::parse(cmd, rest)?;
@@ -688,6 +794,25 @@ fn run(args: &[String]) -> Result<(), Failure> {
             _ => return Err(USAGE),
         }
         print_value(&profile.identity(), json);
+        return Ok(());
+    }
+    if cmd == "encryption" && (a.dry_run || a.expect.is_some() || a.dangerous_plaintext) {
+        let ["migrate", source, dst] = a.words.as_slice() else {
+            return Err(USAGE);
+        };
+        if a.explicit() || a.dry_run == a.expect.is_some() || (a.dry_run && a.dangerous_plaintext) {
+            return Err(USAGE);
+        }
+        let mut profile = Profile::load().map_err(failure)?;
+        let result = profile
+            .migrate_protection(
+                Path::new(source),
+                Path::new(dst),
+                a.expect,
+                a.dangerous_plaintext,
+            )
+            .map_err(|e| setup_failure(e, json))?;
+        print_value(&result, json);
         return Ok(());
     }
     if cmd == "access" {
@@ -762,6 +887,13 @@ fn run(args: &[String]) -> Result<(), Failure> {
         }
         let cutover = recovery || matches!(a.words.as_slice(), ["switch" | "migrate", _, _]);
         if cutover != (a.dry_run || a.expect.is_some()) || (a.dry_run && a.expect.is_some()) {
+            return Err(USAGE);
+        }
+    } else if cmd == "connector" && (a.force || a.expect.is_some()) {
+        if !a.force
+            || a.expect.is_none()
+            || !matches!(a.words.as_slice(), ["run", "pull" | "sync" | "push"])
+        {
             return Err(USAGE);
         }
     } else if cmd != "init"
@@ -901,6 +1033,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
         profile.client(name).map_err(failure)?
     } else {
         Client {
+            encryption: None,
             signing: None,
             id: a.id.ok_or(USAGE)?,
             project: a.project.ok_or(USAGE)?,

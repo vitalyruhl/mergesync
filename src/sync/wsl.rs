@@ -135,6 +135,7 @@ pub fn receive(args: &[String]) -> Result<bool> {
     let store = super::Store {
         path,
         id,
+        encryption: None,
         signing: None,
     };
     let signed = store.transport_is_signed()?;

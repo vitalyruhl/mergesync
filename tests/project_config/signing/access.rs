@@ -149,6 +149,60 @@ fn two_writable_two_read_only_and_owner_updates() {
 }
 
 #[test]
+fn restricted_resolution_preserves_read_only_files_from_the_reviewed_tip() {
+    let (lab, key) = team();
+    for who in ["alpha", "beta"] {
+        grant(&lab, who, &key, &["file:notes/index.md"]);
+    }
+    fs::write(lab.dir("alpha/notes/index.md"), "remote").unwrap();
+    fs::write(lab.dir("alpha/notes/policy/start.md"), "owner").unwrap();
+    lab.success("alpha", &["sync"]);
+    fs::write(lab.dir("beta/notes/index.md"), "local").unwrap();
+    let conflict = lab.run("beta", &["sync"]);
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("CONFLICT"));
+    let status = cmd(&lab, "beta", &["status"]);
+    let resolve = [
+        "resolve",
+        "--reviewed",
+        status["conflict"].as_str().unwrap(),
+    ];
+    let config = cmd(&lab, "beta", &["config", "list"]);
+    let journal = Path::new(config["state"].as_str().unwrap()).join("journal.json");
+    let original = fs::read(&journal).unwrap();
+    fs::write(lab.dir("beta/notes/index.md"), "reviewed").unwrap();
+    let denied = lab.run("beta", &resolve);
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("WRITE_DENIED"));
+    assert!(
+        fs::read(&journal).unwrap() == original,
+        "replaced pending work"
+    );
+    fs::write(lab.dir("beta/notes/policy/start.md"), "owner").unwrap();
+    fs::write(lab.dir("alpha/notes/policy/start.md"), "new policy").unwrap();
+    lab.success("alpha", &["sync"]);
+    let stale = lab.run("beta", &resolve);
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("CONFLICT"));
+    let before: Value = serde_json::from_slice(&original).unwrap();
+    let after: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    assert_eq!(after["pending"], before["pending"]);
+    assert_ne!(after["conflict"], before["conflict"]);
+    fs::write(lab.dir("beta/notes/policy/start.md"), "new policy").unwrap();
+    lab.success(
+        "beta",
+        &["resolve", "--reviewed", after["conflict"].as_str().unwrap()],
+    );
+    lab.success("alpha", &["pull"]);
+    assert_eq!(
+        fs::read(lab.dir("alpha/notes/index.md")).unwrap(),
+        b"reviewed"
+    );
+    assert_eq!(
+        fs::read(lab.dir("alpha/notes/policy/start.md")).unwrap(),
+        b"new policy"
+    );
+    assert_eq!(cmd(&lab, "beta", &["status"])["pending"], 0);
+}
+
+#[test]
 fn owner_rejects_even_transient_forbidden_changes_from_unrestricted_client() {
     let (l, key) = team();
     grant(&l, "alpha", &key, ALLOWED);

@@ -2,11 +2,16 @@
 //! files supplied by a checkout, the synchronization target or a Git remote.
 mod audit;
 mod clean;
+pub mod connector;
+mod encryption;
+pub use encryption::Encryption;
 mod identity;
 mod inspection;
 pub use identity::Identity;
 mod migrate;
 mod onboarding;
+mod pending;
+mod protection;
 mod reseed;
 mod saves;
 mod signing;
@@ -40,6 +45,14 @@ pub struct Remote {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unsigned_origin: Option<(usize, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector: Option<connector::Connector>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    encryption_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<Encryption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing: Option<Policy>,
     schema: u32,
@@ -310,6 +323,10 @@ impl Profile {
         };
         separate(&project, &state)?;
         let mut profile = Self {
+            unsigned_origin: None,
+            connector: None,
+            encryption_pending: false,
+            encryption: None,
             signing: None,
             schema: 1,
             nested_ignore: None,
@@ -334,6 +351,25 @@ impl Profile {
     pub fn load() -> Result<Self> {
         let (project, file) = discover(None, false)?;
         Self::read_profile(project, file)
+    }
+
+    // Explicit paths must not bypass mandatory readiness on a bound checkout.
+    // Only consult the exact project, never a containing project's profile.
+    pub(super) fn check_explicit(project: &Path) -> Result<()> {
+        let root = home()?;
+        let normalized = project.components().collect::<PathBuf>();
+        // Older profiles may have been initialized with a trailing separator.
+        for path in [&normalized, &normalized.join("")] {
+            let file = binding(&root, path)?;
+            if file.try_exists()? {
+                let active = Self::read_profile(project.to_path_buf(), file)?;
+                active.require_connector()?;
+                if active.unsigned_origin.is_some() {
+                    return fail("PROFILE_REQUIRED");
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn protected_client(client: &Client<'_>) -> Result<Option<Self>> {
@@ -391,8 +427,27 @@ impl Profile {
             return fail("INVALID_CONFIG");
         }
         validate_id(&profile.id)?;
+        if profile.connector.is_some() && (protected || profile.remote.is_none()) {
+            return fail("INVALID_CONNECTOR_BINDING");
+        }
         if let Some(policy) = &profile.signing {
             policy.validate()?;
+        }
+        if profile.encryption_pending
+            && (profile.encryption.is_some()
+                || profile.remote.is_some()
+                || profile.signing.is_some()
+                || protected)
+        {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
+        }
+        if let Some(encryption) = &mut profile.encryption {
+            if protected {
+                return fail("ENCRYPTED_PROTECTED_SETUP_UNSUPPORTED");
+            }
+            encryption.bind(file.with_file_name("encryption"))?;
+        } else if profile.remote.is_some() && file.with_file_name("encryption").try_exists()? {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
         }
         profile.file = file;
         profile.author = profile.read_author()?;
@@ -406,6 +461,22 @@ impl Profile {
     // Serialize configuration edits with switch and reject a profile loaded
     // before another process committed a new binding.
     fn lock_settings(&self) -> Result<fs::File> {
+        let lock = self.lock_transition()?;
+        // Activation atomically saves a signing policy or unsigned checkpoint.
+        // After that point a surviving spool is cleanup evidence only.
+        if self.signing.is_none()
+            && self.unsigned_origin.is_none()
+            && marker(
+                self.file.parent().ok_or(Error::UnsafePath)?,
+                "successor.pending",
+            )?
+        {
+            return fail("PROTECTION_TRANSITION_PENDING");
+        }
+        Ok(lock)
+    }
+
+    fn lock_transition(&self) -> Result<fs::File> {
         let state = selection::project_directory(&self.state)?;
         let lock = super::lock_client(&state)?;
         check_cutover(&state)?;
@@ -447,6 +518,7 @@ impl Profile {
 
     fn client_for<'a>(&'a self, target: &'a Path) -> Client<'a> {
         Client {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             id: &self.id,
             project: &self.project,
@@ -459,11 +531,29 @@ impl Profile {
     }
 
     pub fn client(&self, name: Option<&str>) -> Result<Client<'_>> {
+        self.require_connector()?;
         let remote = self.remote.as_ref().ok_or(Error::Sync("NO_REMOTE"))?;
         if name.is_some_and(|name| name != remote.name) {
             return fail("UNKNOWN_REMOTE");
         }
-        Ok(self.client_for(&remote.target))
+        let client = self.client_for(&remote.target);
+        if let Some(origin) = &self.unsigned_origin {
+            // Until the journal covers the full imported prefix, also check
+            // read-only requests such as history, signing status and inspect.
+            if !client
+                .local_journal()?
+                .is_some_and(|j| j.verified() >= origin.0)
+            {
+                let (_, history) = client.checked_timeline()?;
+                super::check_origin(origin, &history)?;
+            }
+        }
+        Ok(client)
+    }
+
+    pub fn local_diff(&self) -> Result<super::Changes> {
+        let remote = self.remote.as_ref().ok_or(Error::Sync("NO_REMOTE"))?;
+        self.client_for(&remote.target).diff()
     }
 
     pub fn edit_roots(&mut self, dirs: &[&str], add: bool) -> Result<()> {
@@ -494,7 +584,18 @@ impl Profile {
         self.persist(true)
     }
 
+    fn check_encryption_setup(&self) -> Result<()> {
+        if let Some(policy) = &self.encryption {
+            policy.check_identity()?;
+        } else if self.encryption_pending || self.file.with_file_name("encryption").try_exists()? {
+            return fail("ENCRYPTION_SETUP_INCOMPLETE");
+        }
+        Ok(())
+    }
+
     fn prepare_remote(&mut self, name: &str, path: &Path) -> Result<()> {
+        self.require_connector()?;
+        self.check_encryption_setup()?;
         if self.remote.is_some() {
             return fail("REMOTE_EXISTS");
         }
@@ -520,6 +621,7 @@ impl Profile {
     fn set_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         self.prepare_remote(name, path)?;
         let store = Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: self.client(None)?.target,
             id: &self.id,
@@ -528,7 +630,7 @@ impl Profile {
             store.init()?;
         }
         store.check()?;
-        if self.signing.is_some() && !create {
+        if (self.signing.is_some() || self.encryption.is_some()) && !create {
             self.client(None)?.checked_timeline()?;
         }
         Ok(())
@@ -537,7 +639,7 @@ impl Profile {
     pub fn add_remote(&mut self, name: &str, path: &Path, create: bool) -> Result<()> {
         let _lock = self.lock_settings()?;
         if create {
-            self.require_unsigned()?;
+            self.require_no_signer()?;
         }
         if create && self.require_uac {
             // Validate and approve the binding before touching shared storage.
@@ -564,10 +666,11 @@ impl Profile {
 
     pub fn test_remote(&self, name: &str) -> Result<()> {
         let client = self.client(Some(name))?;
-        if self.signing.is_some() {
+        if self.signing.is_some() || self.encryption.is_some() {
             client.checked_timeline()?;
         }
         Store {
+            encryption: self.encryption.as_ref(),
             signing: self.signing.as_ref(),
             path: client.target,
             id: client.id,
@@ -582,6 +685,13 @@ impl Profile {
                 let enabled = value
                     .parse::<bool>()
                     .map_err(|_| Error::Sync("INVALID_SETTING"))?;
+                if enabled {
+                    self.require_connector()?;
+                    self.check_encryption_setup()?;
+                }
+                if enabled && self.encryption.is_some() {
+                    return fail("ENCRYPTED_PROTECTED_SETUP_UNSUPPORTED");
+                }
                 if enabled == self.require_uac {
                     return Ok(());
                 }
