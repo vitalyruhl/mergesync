@@ -6,14 +6,14 @@ Git is required on each client. No dedicated sync server or cloud account is req
 
 ## Identify the build
 
-- [Stable v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) — Windows x64 and Ubuntu 24.04 AMD64. New configured archives default to `SIGNED_PLAINTEXT`. Explicit `UNSIGNED_PLAINTEXT` is available. Existing profiles keep their mode. macOS is unverified.
-- [Release candidate 1.0.0-rc.1](Versions.md) — Adds selection coverage, experimental `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` file archives, protection changes and external connectors. Version 0.3.0 cannot read encrypted archives or migrated plaintext successors. For rollback, preserve newer work and restore matching copies of the archive, profiles, state and working files.
+- [Release downloads](https://github.com/vitalyruhl/mergesync/releases) — Windows x64 and Ubuntu 24.04 AMD64. New configured archives default to `SIGNED_PLAINTEXT`. Explicit `UNSIGNED_PLAINTEXT` is available. Existing profiles keep their mode. macOS is unverified.
+- [Version 1.0.0](Versions.md) — Adds selection coverage, experimental `SIGNED_ENCRYPTED` and `UNSIGNED_ENCRYPTED` file archives, protection changes and external connectors. Version 0.3.0 cannot read encrypted archives or migrated plaintext successors. For rollback, preserve newer work and restore matching copies of the archive, profiles, state and working files.
 - [Installation](docs/installation.md) — Compare `mergesync --version`, `mergesync-mcp --version` and the running server's `serverInfo.version` when using MCP. Stop on mismatch. Use matching clients for a rehearsal on disposable data.
 
 ## Before transferring
 
 - [Selection and settings](docs/settings.md) — Verify the project, profile, approved roots, filters and target. Git-ignored and tracked files can both be selected. A fixed list can omit new files even when status is `UP_TO_DATE`.
-- [Coverage and Clean](docs/coverage.md) — On this branch, review `mergesync coverage --json` and `mergesync diff --json` locally. Investigate omitted files, uninspected directories and possible deletions. Clean scan and preview are read-only. Findings need human review.
+- [Coverage and Clean](docs/coverage.md) — On 1.0.0, review `mergesync coverage --json` and `mergesync diff --json` locally. Investigate omitted files, uninspected directories and possible deletions. Clean scan and preview are read-only. Findings need human review.
 - [Signed sync](docs/workflows/signed.md) — Confirm the archive ID, revision, head and publisher keys independently. [Git labels](docs/settings.md#snapshot-identity-and-local-audit) do not establish trust. Respect [per-key folder permissions](docs/workflows/access.md). Stop on conflicting state or missing keys.
 - [Sync and recovery](docs/workflows/insecure.md) — Ordinary file-profile `mergesync push` and `mergesync sync` reconcile both directions. Even a receive-only `mergesync pull` can delete selected files. Preserve queued work and review conflicts before retrying.
 

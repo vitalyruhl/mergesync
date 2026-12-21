@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Settings](../settings.md) · [One-way exchange](../exchange.md)
 
-This walkthrough uses signed plaintext, experimental since 0.3.0-dev.6. For signed encryption in `1.0.0-rc.1`, follow the [encrypted workflow](encrypted.md) before attaching storage. Use disposable files and matching clients for the first rehearsal. A signed profile allows the local device to publish selected changes, including deletions. Use a [reader route](../exchange.md#team-workflow) for a person who should only receive project updates.
+This walkthrough uses signed plaintext, experimental since 0.3.0-dev.6. For signed encryption in `1.0.0`, follow the [encrypted workflow](encrypted.md) before attaching storage. Use disposable files and matching clients for the first rehearsal. A signed profile allows the local device to publish selected changes, including deletions. Use a [reader route](../exchange.md#team-workflow) for a person who should only receive project updates.
 
 ## Verify the first local backup
 
@@ -104,5 +104,5 @@ If interrupted, keep writers paused. First check `signing status --json`. If the
 - Checked revisions resist rollback behind the pinned or applied history. A withheld newer revision requires an independent freshness check. Confirm the latest head separately when freshness matters.
 - On a failed check, preserve local work, restore the exact missing history and retry. Never bypass a blocked channel by deleting the journal, replacing the profile or trusting a key read from a failed transfer.
 - Files and private keys are unencrypted. Protect the local account and the entire state directory. Copying a private key also copies its signing identity. Archive signing does not sign release packages.
-- Signed setup for protected profiles, forced resets and the `remote switch`, `remote migrate` and `remote reseed` commands for signed archives are unavailable. The [protection change workflow](protection-changes.md) in `1.0.0-rc.1` creates a separate archive. Never use an unsigned workflow to bypass these restrictions. For read-only inspection, use the matching client with the correct local trust policy.
+- Signed setup for protected profiles, forced resets and the `remote switch`, `remote migrate` and `remote reseed` commands for signed archives are unavailable. The [protection change workflow](protection-changes.md) in `1.0.0` creates a separate archive. Never use an unsigned workflow to bypass these restrictions. For read-only inspection, use the matching client with the correct local trust policy.
 - Ordinary MCP `--allow-sync` authorizes publication using the local device key. The dedicated route server cannot publish. See [MCP permissions](../mcp.md).

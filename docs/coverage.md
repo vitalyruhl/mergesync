@@ -1,6 +1,6 @@
 # Check what a selection covers
 
-The `1.0.0-rc.1` candidate includes `coverage`, introduced in `0.4.0-dev.2`. The stable v0.3.0 CLI lacks this command. Run these checks from a configured project before transferring changes. They read the local working files and private client history. They do not contact the archive, invoke a connector, change the selection or delete files.
+Version `1.0.0` includes `coverage`, introduced in `0.4.0-dev.2`. The v0.3.0 CLI lacks this command. Run these checks from a configured project before transferring changes. They read the local working files and private client history. They do not contact the archive, invoke a connector, change the selection or delete files.
 
 ```sh
 mergesync coverage --json

@@ -7,13 +7,13 @@
 
 MergeSync is an open-source Rust CLI for syncing AI agent memories, project plans and Git-ignored files across computers. It uses a shared folder, three-way merges and a separate revision history. You need Git and trusted storage, but no dedicated sync server or cloud account.
 
-**[Download v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) · Windows x64 · Ubuntu 24.04 AMD64 · Signed and unsigned plaintext**
+**[Download MergeSync](https://github.com/vitalyruhl/mergesync/releases) · Windows x64 · Ubuntu 24.04 AMD64 · [Installation](docs/installation.md)**
 
 [First sync](docs/workflows/signed.md#start-a-new-archive) · [Test status](docs/status.md) · [Versions](Versions.md) · [Guide for AI agents](llms.txt)
 
-**Release candidate 1.0.0-rc.1.** This candidate builds on the 0.4.0 development series. It adds [selection coverage](docs/coverage.md) and experimental [archive encryption](docs/workflows/encrypted.md), [protection changes](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md). Follow the [upgrade rehearsal](docs/installation.md#rehearse-an-upgrade-from-v030) with matching clients and disposable data. Version 0.3.0 cannot open encrypted archives or read the retained history of a migrated plaintext archive.
+**New in 1.0.0.** Review which files your backup includes with [selection coverage](docs/coverage.md). Try experimental [archive encryption](docs/workflows/encrypted.md), [protection changes](docs/workflows/protection-changes.md) and [external connectors](docs/connectors.md). Follow the [upgrade rehearsal](docs/installation.md#rehearse-an-upgrade-from-v030) with matching clients and disposable data. Version 0.3.0 cannot open encrypted archives or read the retained history of a migrated plaintext archive.
 
-**Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v030). Existing profiles keep their protection mode. [Rehearse the candidate on copies](docs/installation.md#rehearse-an-upgrade-from-v030).
+**Upgrading an existing profile?** [Back up and upgrade all clients together](docs/installation.md#upgrade-to-v100). Existing profiles keep their protection mode.
 
 ## Why MergeSync exists
 
@@ -90,8 +90,8 @@ New configured archives default to signed plaintext. Verify the publisher key an
 
 | Who can read the stored contents? | Verify the publisher | No publisher verification |
 | --- | --- | --- |
-| Anyone with storage read access (v0.3.0 and this branch) | [`SIGNED_PLAINTEXT`](docs/workflows/signed.md) | [`UNSIGNED_PLAINTEXT`](docs/workflows/insecure.md) |
-| Holders of an enrolled private identity (experimental on this branch) | [`SIGNED_ENCRYPTED`](docs/workflows/encrypted.md) | [`UNSIGNED_ENCRYPTED`](docs/workflows/encrypted.md) |
+| Anyone with storage read access (v0.3.0 and v1.0.0) | [`SIGNED_PLAINTEXT`](docs/workflows/signed.md) | [`UNSIGNED_PLAINTEXT`](docs/workflows/insecure.md) |
+| Holders of an enrolled private identity (experimental in v1.0.0) | [`SIGNED_ENCRYPTED`](docs/workflows/encrypted.md) | [`UNSIGNED_ENCRYPTED`](docs/workflows/encrypted.md) |
 
 Use the CLI to set up separate signing and encryption keys. Include an independent [offline recovery recipient](docs/workflows/encrypted.md#recovery-across-projects) before the first transfer. Local files, local saves and MCP results remain plaintext. Storage still reveals object counts, sizes and access times.
 
@@ -99,7 +99,7 @@ To [change recipients or encryption](docs/workflows/protection-changes.md), crea
 
 ### Team workflows
 
-For two-way editing, review [folder permissions](docs/workflows/access.md) on each device. To distribute read-only updates, try the [signed Markdown exchange](docs/exchange.md#team-workflow) with a dedicated transfer folder. This separate workflow uses signed plaintext, even on this branch. The combined setup remains experimental pending [verification with separate provider accounts](docs/status.md#team-workflow-verification).
+For two-way editing, review [folder permissions](docs/workflows/access.md) on each device. To distribute read-only updates, try the [signed Markdown exchange](docs/exchange.md#team-workflow) with a dedicated transfer folder. This separate workflow uses signed plaintext, including when your file archive is encrypted. The combined setup remains experimental pending [verification with separate provider accounts](docs/status.md#team-workflow-verification).
 
 ## Contribution policy
 

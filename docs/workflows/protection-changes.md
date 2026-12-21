@@ -2,7 +2,7 @@
 
 [Encrypted workflow](encrypted.md) · [Publisher trust](signed.md) · [Coverage](../coverage.md)
 
-**Experimental in `1.0.0-rc.1` (CLI only).** Rehearse on disposable copies. Prepare a **new local profile** to create a **new archive**. The original project, signing policy, local history and storage remain available. No peer switches automatically. Use matching builds on every peer. Version 0.3.0 cannot read encrypted archives or the original revision statements in migrated plaintext history. Returning to plaintext does not restore compatibility with older clients.
+**Experimental in `1.0.0` (CLI only).** Rehearse on disposable copies. Prepare a **new local profile** to create a **new archive**. The original project, signing policy, local history and storage remain available. No peer switches automatically. Use matching builds on every peer. Version 0.3.0 cannot read encrypted archives or the original revision statements in migrated plaintext history. Returning to plaintext does not restore compatibility with older clients.
 
 ## Choose the new audience
 

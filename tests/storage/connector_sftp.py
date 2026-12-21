@@ -14,7 +14,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 
 MARKER = "mergesync.json"
@@ -28,6 +28,7 @@ OBJECT = re.compile(r"(?:[0-9]{16}\.json|[0-9a-f]{64}\.bundle)")
 FIELDS = {"version", "job", "attempt", "target", "purpose", "role", "hook", "timeout_ms", "handle",
           "action", "name", "sha256", "predecessor"}
 DONE = ".complete"
+MAX_NAMES = 1024
 LIMIT = 8 * 1024 * 1024
 BLOCK = 32768
 
@@ -122,7 +123,7 @@ class Sftp:
                             blob(page)
                     if name not in (".", ".."):
                         names.add(name)
-                    if len(names) > 1024:
+                    if len(names) > MAX_NAMES:
                         raise OSError("Fixture too large")
         return names
 
@@ -166,6 +167,20 @@ def server(directory):
                 raise
 
 
+@contextmanager
+def writer_lock(target):
+    # All local workers share the tools directory. Closing releases the OS lock.
+    with Path(__file__).with_name(target + ".lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def published(names, name):
     return name in names and (name == MARKER or name + DONE in names)
 
@@ -207,7 +222,8 @@ def transfer(request, body):
             if not slot or not re.fullmatch("[0-9a-f]{64}", request.get("predecessor", "")):
                 return denied
             previous = MARKER if slot == 1 else f"{slot - 1:016}.json"
-    with server(Path(__file__).parent.parent / target) as sftp:
+    guard = writer_lock(target) if action == "write_new" else nullcontext()
+    with guard, server(Path(__file__).parent.parent / target) as sftp:
         names = sftp.names()
         if MARKER not in names:
             return pending
@@ -224,6 +240,10 @@ def transfer(request, body):
             return (completed if sftp.read(name) == body else {"status": "conflict"}), b""
         if name in names or name + DONE in names:
             return pending
+        # A bundle must leave space for the manifest and both completion files.
+        required = 4 if name.endswith(".bundle") else 2
+        if len(names) + required > MAX_NAMES:
+            return denied
         # Only the exclusive creator can publish. An interrupted reservation stays put.
         sftp.create(name, body)
         if sftp.read(name) != body:
@@ -345,6 +365,62 @@ class Storage(Lab):
             self.assertIn(status[1 - winner], {"conflict", "retryable"})
             self.assertEqual(publish(choices[1 - winner]), "conflict")
             self.assertEqual(self.call(area, "read", FIRST)[1], choices[winner])
+
+    def fill_to_last_revision(self):
+        area = self.root / "backup"
+        for i in range(1018):
+            (area / f"{i:064x}.bundle").touch()
+        (area / (SECOND + DONE)).touch()
+        return area
+
+    def test_one_entry_short_refuses_bundle_or_manifest_before_creation(self):
+        area = self.fill_to_last_revision()
+        unrelated = area / "other"
+        unrelated.write_bytes(b"untouched")
+        before = set(area.iterdir())
+        body = AGE + b"extra"
+        reply, _ = self.call("backup", "write_new", digest(body) + ".bundle", body)
+        self.assertEqual(reply, {"status": "denied"})
+        self.assertEqual(set(area.iterdir()), before)
+        (area / "partial").touch()
+        (area / "staged").touch()
+        before = set(area.iterdir())
+        reply, _ = self.call("backup", "write_new", FIRST, body, predecessor=digest(AGE + b"backup"))
+        self.assertEqual(reply, {"status": "denied"})
+        self.assertEqual(set(area.iterdir()), before)
+        self.assertEqual(unrelated.read_bytes(), b"untouched")
+        self.assertEqual(self.call("backup", "inventory")[0],
+                         {"status": "completed", "objects": [MARKER]})
+        self.assertEqual(self.call("backup", "read", MARKER)[1], AGE + b"backup")
+
+    def test_last_revision_allows_one_bundle_then_manifest_and_replay_at_capacity(self):
+        area = self.fill_to_last_revision()
+        before = set(area.iterdir())
+        choices = [AGE + b"A", AGE + b"B"]
+
+        def publish(body):
+            return self.call("backup", "write_new", digest(body) + ".bundle", body)[0]["status"]
+
+        with ThreadPoolExecutor(2) as pool:
+            status = list(pool.map(publish, choices))
+        self.assertEqual(status.count("completed"), 1, status)
+        winner = status.index("completed")
+        self.assertIn(status[1 - winner], {"denied", "retryable"})
+        body = choices[winner]
+        name = digest(body) + ".bundle"
+        self.assertEqual(publish(choices[1 - winner]), "denied")
+        manifest = AGE + b"revision"
+        write = dict(target="backup", action="write_new", name=FIRST, body=manifest,
+                     predecessor=digest(AGE + b"backup"))
+        self.assertEqual(self.call(**write)[0], {"status": "completed"})
+        self.assertEqual(publish(body), "completed")
+        self.assertEqual(self.call(**write)[0], {"status": "completed"})
+        added = {area / n for n in (name, name + DONE, FIRST, FIRST + DONE)}
+        self.assertEqual(set(area.iterdir()), before | added)
+        self.assertEqual(self.call("backup", "inventory")[0],
+                         {"status": "completed", "objects": sorted([MARKER, name, FIRST])})
+        self.assertEqual(self.call("backup", "read", name), ({"status": "completed"}, body))
+        self.assertEqual(self.call("backup", "read", FIRST), ({"status": "completed"}, manifest))
 
     def test_interrupted_upload_stays_invisible_and_reserved(self):
         partial = AGE + b"partial"

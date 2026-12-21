@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Installation](installation.md) · [Contribution rules](../contribution.md)
 
-Use stable Rust with support for the 2024 edition, Cargo, Git and a native linker. For Windows with the MSVC toolchain, install the C++ build tools and Windows SDK. On Ubuntu, use the native build toolchain. To build the release candidate, use the reviewed `1.0.0-rc.1` source tree. Run these commands at the repository root.
+Use stable Rust with support for the 2024 edition, Cargo, Git and a native linker. For Windows with the MSVC toolchain, install the C++ build tools and Windows SDK. On Ubuntu, use the native build toolchain. For a release build, use the reviewed source at tag `v1.0.0`. Run these commands at the repository root.
 
 ```sh
 rustc --version
@@ -12,7 +12,7 @@ cargo build --locked --release
 ./target/release/mergesync --version
 ```
 
-Expect `mergesync 1.0.0-rc.1` for the candidate. Cargo builds `mergesync` and the separate `mergesync-approval` helper in `target/release` with the platform suffix. The helper is inactive there. The primary executable is sufficient for ordinary sync. Follow the [installation checks](installation.md) before sharing a build. When dependencies are cached, add `--offline` to Cargo commands.
+Expect `mergesync 1.0.0`. Cargo builds `mergesync` and the separate `mergesync-approval` helper in `target/release` with the platform suffix. The helper is inactive there. The primary executable is sufficient for ordinary sync. Follow the [installation checks](installation.md) before sharing a build. When dependencies are cached, add `--offline` to Cargo commands.
 
 On Windows, the build embeds [the application icon](assets/mergesync.ico) and the Cargo package version in each executable. The CLI, helper and optional alias have distinct file descriptions in Windows Explorer. The MSVC build uses the Windows SDK resource compiler (`rc.exe`). Other target operating systems skip this step.
 
@@ -45,7 +45,7 @@ Use a fresh disposable target for destructive recovery scenarios. Never run thes
 
 Version 0.3.0 supports [unsigned](workflows/insecure.md) and [signed plaintext](workflows/signed.md). From 0.4.0-dev.1 the build also includes the [age library](https://docs.rs/age/0.13.0/age/) for [optional archive encryption](workflows/encrypted.md). No external age executable is needed. Run `cargo test --locked --all-features --test project_config encryption::` for the focused CLI and MCP checks.
 
-For the release candidate, run these additional tests with Git available and a local temporary directory that permits links. The local SFTP rehearsal in `tests/storage/connector_sftp.md` requires an existing OpenSSH SFTP server executable. It uses process pipes and disposable directories.
+For release verification, run these additional tests with Git available and a local temporary directory that permits links. The local SFTP rehearsal in `tests/storage/connector_sftp.md` requires an existing OpenSSH SFTP server executable. It uses process pipes and disposable directories.
 
 ```sh
 cargo test --locked --all-features --test project_config protection::

@@ -2,9 +2,11 @@
 
 [Overview](../README.md) · [Versions](../Versions.md) · [Permissions](permissions.md)
 
-**[v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) is the latest stable release.** It added signed plaintext to the unsigned plaintext workflow in [v0.2.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.2.0). Existing profiles keep their mode. The **`1.0.0-rc.1` release candidate** follows the 0.4.0 development series. Protection changes, encryption and external connectors remain experimental. Version 0.3.0 cannot read encrypted archives or the retained history of a migrated plaintext archive.
+**Version 1.0.0** preserves the signed and unsigned plaintext profiles supported in [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0). Protection changes, encryption and external connectors remain experimental. Version 0.3.0 cannot read encrypted archives or the retained history of a migrated plaintext archive.
 
-The results below cover earlier builds. The candidate needs its own [verification](build.md#verification), including package, upgrade, recovery and rollback checks.
+## Release verification
+
+[Windows and Ubuntu CI](https://github.com/vitalyruhl/mergesync/actions/runs/50849672688) passed for 1.0.0-rc.1. Local [package checks](build.md#verification) used the Windows x64 ZIP and Ubuntu 24.04 AMD64 packages under WSL2. The Windows rehearsal upgraded a signed v0.3.0 profile and rolled back with matching copies. A separate signed encrypted archive made a round trip from Windows to Ubuntu and back with matching file bytes and head. These checks used disposable profiles. They do not establish catalog upgrades or support for a particular storage provider.
 
 ## Development build verification
 
@@ -59,7 +61,7 @@ The [team workflow diagram](exchange.md#team-workflow) combines signed project u
 | Combined workflow with five local identities in 0.3.0-dev.7 | Separate unprivileged Linux identities represented the lead, two readers, an outsider and a member's second device. Filesystem permissions blocked writes to the project share by readers and protected private data. A signed proposal reached the project only after explicit acceptance. Private two-way sync remained separate. |
 | Combined workflow with separate accounts and a shared folder provider | **Pending release verification.** Actual provider permissions, delivery behavior and operator acceptance remain unverified. |
 
-Before publishing this variant as tested on `main`, repeat the workflow with the release candidate and disposable notes.
+Repeat this workflow with matching release clients and disposable notes before relying on it.
 
 1. Use distinct accounts. Confirm the member can read project snapshots, cannot write to the project share and cannot access the lead's original workspace.
 2. Publish two revisions. Verify the key and latest head independently. Receive both revisions in order. Check that incomplete delivery and rollback fail, then restore the complete history and retry.

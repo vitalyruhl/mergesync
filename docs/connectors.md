@@ -2,7 +2,7 @@
 
 [Encrypted archives](workflows/encrypted.md) · [Settings](settings.md) · [Verification](build.md#verification)
 
-**Experimental in `1.0.0-rc.1` (CLI only).** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
+**Experimental in `1.0.0` (CLI only).** An ordinary profile can run an explicitly approved local program to obtain a connection, transfer encrypted objects, or both. Without a connector the built-in file workflow starts immediately. MergeSync installs no helper, listener or background service. Use disposable profiles and synthetic data for evaluation.
 
 ## Choose a route
 
@@ -103,5 +103,14 @@ Every request contains `version` 1, a random `job`, a fresh positive integer `at
 For a connection, advertise `acquire` and `release`. A reader needs `inventory`, `read` and `readback`. Publishing also requires `write_new` and `conditional_publish`. Failure statuses include `unavailable`, `denied`, `cancelled`, `retryable`, `conflict`, `unknown` and `cleanup_pending`. Mismatched, stale, oversized, malformed and duplicate replies fail closed.
 
 Return the marker, contiguous numbered manifests such as `0000000000000001.json` and lowercase SHA-256 bundle names ending in `.bundle`. Hide intermediate files and provider metadata. Each manifest write also includes `predecessor`, the SHA-256 of the previous stored manifest or of the initial marker for revision 1. Check that predecessor and the unused slot before committing. Expose only complete objects. Preserve uncertain reservations until the provider can prove safe recovery.
+
+### Inventory capacity
+
+The client needs the entire inventory in one reply. Never truncate or split the list. Before accepting a new bundle, reserve room for both the bundle and its following manifest. For a manifest, check its remaining cost. Serialize admission or reserve capacity atomically across writers. Count the marker, published objects including unreferenced bundles, and the eventual cost of staged, concurrent and uncertain writes. Check both limits below.
+
+- The largest complete inventory header must fit in 256 KiB. Include the echoed request with the longest supported alias and handle, JSON encoding, separators and the final LF.
+- The provider must still be able to enumerate its directory. Count temporary files, sidecars and other entries even when they are hidden from the client.
+
+If capacity is insufficient, return `denied` before creating anything. Keep inventory, reads and verification of identical retries available. Plan a move to a fresh archive well before either limit. Pause writers, preserve the old archive, local state and queued work, and verify independent recovery before switching. Never delete reservations or history to make a listing fit.
 
 The local SFTP rehearsal in `tests/storage/connector_sftp.md` exercises this contract over pipes with synthetic data. A real destination needs separate tests of server identity, access isolation, contention, crash recovery, quotas and independent restore. See [transport testing #16](https://github.com/vitalyruhl/mergesync/issues/16) and [encryption #32](https://github.com/vitalyruhl/mergesync/issues/32).

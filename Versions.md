@@ -4,38 +4,38 @@
 
 This history groups related development builds. A version identifies the code under test. Release milestones are listed separately.
 
-## 1.0.0-rc.1
+## 1.0.0
 
-This first release candidate for 1.0.0 includes the changes from the 0.4.0 development series below. The [published 0.3.0 packages](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0) use plaintext archives. To test the candidate, [build the branch](docs/build.md) and check the version of every participating client. Start with disposable profiles and an empty destination.
+The [Windows ZIP and Ubuntu packages](https://github.com/vitalyruhl/mergesync/releases) include the CLI and an optional matching MCP server. This version brings the 0.4.0 development series and 1.0.0-rc.1 together. [Rehearse the upgrade](docs/installation.md#rehearse-an-upgrade-from-v030) on copies. Encryption, protection changes and external connectors remain experimental.
 
 - **Existing users** can keep their current archive format. Check [coverage](docs/coverage.md) before relying on a backup. A clean sync can still omit files outside the selection.
 - **New encrypted archives** can use independent keys for each device and a separate [offline recovery recipient](docs/workflows/encrypted.md#restore-from-a-saved-identity-file). Verify publisher identity separately. Keep the old archive and matching client state until a fresh reader has recovered the intended history.
 - **External storage** requires a trusted local [connector](docs/connectors.md) for each required role. The packages include no SFTP provider. Keep outbound backups separate from shared destinations.
 
-## 0.4.0-dev.4 (unreleased)
+### 0.4.0-dev.4
 
 - Check selected files for private age identities. Keep all private key material outside the selection.
 - Preserve the verified checkpoint during [protection changes](docs/workflows/protection-changes.md) and recovery. Use the configured profile for diagnostics and access previews.
 - Check outbound backup history and encrypted object sizes. Review the [connector recovery steps](docs/connectors.md#failure-and-recovery) for interrupted transfers and shared restarts.
 - Check a restricted writer's reviewed resolution against the remote version, including changes to read-only files.
 
-## 0.4.0-dev.3 (unreleased)
+### 0.4.0-dev.3
 
 - Check the migrated history against its verified checkpoint and recheck the selected signing identity before completing a protection change.
 - Recheck the profile, selection and captured bytes after interrupted connector operations. Reconcile a lost acknowledgement before applying a reviewed resolution.
 - Verify the signing checkpoint over the configured connection with `connector run signing-status`. Document [shared and project-specific recovery recipients](docs/workflows/encrypted.md#recovery-across-projects).
 - Build Windows and Debian review packages with the same offline dependency notice checks. Rehearse a Windows upgrade using a disposable signed profile.
 
-## 0.4.0-dev.2 (unreleased)
+### 0.4.0-dev.2
 
 - [Change recipients or migrate history](docs/workflows/protection-changes.md) into a separate archive after checking the preview. Keep the original archive. Returning to plaintext requires an extra confirmation.
 - Use [CLI connectors](docs/connectors.md) to request a connection, transfer signed encrypted objects, verify storage and release the job's use of the connection. Shared work and outbound backups use separate destinations.
 - Check [selection coverage](docs/coverage.md) with the CLI or MCP. Clean distinguishes missing, excluded and unverifiable links and highlights potential deletions. The reports are read-only.
 - Incomplete key setup blocks plaintext initialization even after loss of the key directory. A missing identity also blocks offline transfers. Verify preserved publisher statements during history reads.
 
-## 0.4.0-dev.1 (unreleased)
+### 0.4.0-dev.1
 
-[Optional archive encryption](docs/workflows/encrypted.md) for fresh ordinary profiles covers the marker, revision manifests and bundles. Each device can have its own recipient key. Include an independent recovery recipient before the first transfer. Signing remains independent. CLI and MCP report the configured mode. Existing archives and the signed exchange retain their current format. Migration, recipient changes and external connection providers remain under development.
+[Optional archive encryption](docs/workflows/encrypted.md) for fresh ordinary profiles covers the marker, revision manifests and bundles. Each device can have its own recipient key. Include an independent recovery recipient before the first transfer. Signing remains independent. CLI and MCP report the configured mode. Existing archives and the signed exchange retain their current format. Later development builds added migration, recipient changes and external connection providers.
 
 ## [v0.3.0](https://github.com/vitalyruhl/mergesync/releases/tag/v0.3.0)
 
@@ -180,7 +180,7 @@ The CLI is a standalone product. Its first release covers synchronization, confl
 | v0.3.0 | Digital signatures and publisher verification. Keep unsigned operation available on trusted storage. |
 | 0.4.0 development builds | Optional encryption with independent signing and recovery. |
 | v1.0.0-rc.1 | Test the Windows portable ZIP and Ubuntu packages, upgrade, recovery, rollback and cross-platform interoperability. |
-| v1.0.0 | Publish the verified CLI and optional MCP packages after acceptance. Keep CLI-only installation and upgrades available. |
+| v1.0.0 | Distribute the CLI and optional matching MCP server. Keep CLI-only installation and upgrades available. |
 | Future Windows installer | Support user and machine scope, a choice of installation directory and optional components. |
 
 Add a new group when a meaningful capability or compatibility change lands. Keep routine fixes within the relevant range. Record release dates only after publication.
